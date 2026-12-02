@@ -15,6 +15,7 @@ from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile
 from app.resume_generator import AdaptedResumeProvider
 from app.scoring import matches_search_profile, score_vacancy
+from app.semantic_matching import match_vacancy
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
 
@@ -76,9 +77,14 @@ class AgentOrchestrator:
             platform = next((item.platform for item in vacancy.postings if item.platform), "source")
             self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
             return False
-        profile = next((item for item in profiles if any(item_title.casefold() in vacancy.role_title.casefold() or vacancy.role_title.casefold() in item_title.casefold() for item_title in (item.target_titles or []))), profiles[0] if profiles else None)
+        matching = match_vacancy(self.db, vacancy)
+        if matching.get("status") != "MATCHED":
+            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
+            return False
+        selected_id = matching.get("selected_resume_profile_id")
+        profile = next((item for item in profiles if item.id == selected_id), None)
         if profile is None:
-            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "No ResumeProfile is available for this vacancy; no application was created.")
+            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "Semantic matching did not return a valid selected CV; no application was created.")
             return False
         result = AdaptedResumeProvider().generate(profile, vacancy, facts)
         latest = self.db.scalar(select(func.max(ResumeVersion.version_number)).where(ResumeVersion.resume_profile_id == profile.id)) or 0

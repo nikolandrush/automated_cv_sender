@@ -22,6 +22,7 @@ from app.normalization import normalize_text, role_similarity
 from app.resume_generator import AdaptedResumeProvider, DraftResumeProvider
 from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.local_model import OllamaProvider, build_evidence_prompt
+from app.semantic_matching import match_vacancy
 from app.sources.manual import parse_json_posting
 from app.telemetry import configure_telemetry
 from app.verification import router as verification_router
@@ -340,6 +341,14 @@ async def score_vacancy_endpoint(vacancy_id: int, db: Session = Depends(get_db))
     resumes = list(db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived")))
     facts = list(db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
     return score_vacancy(vacancy, roles, resumes, facts).as_dict()
+
+
+@app.post("/api/vacancies/{vacancy_id}/semantic-match")
+async def semantic_match_endpoint(vacancy_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    vacancy = db.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404, "Vacancy not found")
+    return match_vacancy(db, vacancy)
 
 
 @app.get("/api/vacancies/{vacancy_id}/merge-candidates")

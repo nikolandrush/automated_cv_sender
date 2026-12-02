@@ -40,6 +40,24 @@ ROLE_PROFILES = [
     ("AI Technical Lead", [], 3),
 ]
 
+ROLE_RESUME_SLUGS = {
+    "Applied AI Engineer": "ai-engineer",
+    "Generative AI Engineer": "ai-engineer",
+    "AI/ML Engineer": "ml-engineer",
+    "LLM Engineer": "agentic-ai-engineer",
+    "Agentic AI Engineer": "agentic-ai-engineer",
+    "AI Integration Engineer": "agentic-ai-engineer",
+    "Machine Learning Engineer": "ml-engineer",
+    "Recommendation Systems Engineer": "ml-engineer",
+    "RAG Engineer": "rag-ai-data-engineer",
+    "AI Search Engineer": "rag-ai-data-engineer",
+    "AI Data Engineer": "rag-ai-data-engineer",
+    "AI Platform Engineer": "ai-platform-inference",
+    "AI Inference Engineer": "ai-platform-inference",
+    "Forward Deployed Engineer": "agentic-ai-engineer",
+    "AI Technical Lead": "ai-platform-inference",
+}
+
 JOB_SOURCES = [
     ("Djinni", "https://djinni.co", 1),
     ("DOU", "https://jobs.dou.ua", 1),
@@ -81,6 +99,10 @@ def main() -> None:
                 source_url = "https://jobs.dou.ua/vacancies/feeds/" if name == "DOU" else base_url
                 db.add(JobSource(name=name, base_url=source_url, priority=priority, collection_method=collection_method, enabled=True))
         resume_ids = {profile.slug: profile.id for profile in db.scalars(select(ResumeProfile))}
+        for title, slug in ROLE_RESUME_SLUGS.items():
+            role = db.scalar(select(RoleProfile).where(RoleProfile.canonical_title == title))
+            if role is not None:
+                role.associated_resume_profile_id = resume_ids.get(slug)
         for name, include, exclude, locations, formats, min_score, resume_slug in SEARCH_PROFILES:
             profile = db.scalar(select(SearchProfile).where(SearchProfile.name == name))
             values = {"include_keywords": include, "exclude_keywords": exclude, "location_keywords": locations, "work_formats": formats, "min_score": min_score, "enabled": True, "resume_profile_id": resume_ids.get(resume_slug)}

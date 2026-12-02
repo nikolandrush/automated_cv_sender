@@ -189,6 +189,39 @@ class CandidateFact(Base):
     confirmed: Mapped[bool] = mapped_column(default=False, nullable=False)
 
 
+class EmbeddingCache(Base):
+    __tablename__ = "embedding_cache"
+    __table_args__ = (UniqueConstraint("chunk_type", "source", "entity_id", "text_hash", "model_name", "model_version", name="uq_embedding_cache_identity"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chunk_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(500), nullable=False)
+    entity_id: Mapped[str | None] = mapped_column(String(255))
+    text_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    model_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    dimension: Mapped[int] = mapped_column(nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class SemanticMatch(Base):
+    __tablename__ = "semantic_matches"
+    __table_args__ = (UniqueConstraint("vacancy_id", "resume_profile_id", "model_name", "model_version", name="uq_semantic_match_run"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vacancy_id: Mapped[int] = mapped_column(ForeignKey("vacancies.id"), nullable=False, index=True)
+    resume_profile_id: Mapped[int] = mapped_column(ForeignKey("resume_profiles.id"), nullable=False, index=True)
+    model_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    dimension: Mapped[int] = mapped_column(nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    score: Mapped[float] = mapped_column(Float, nullable=False)
+    components: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    explanation: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 class Interview(Base):
     __tablename__ = "interviews"
 
