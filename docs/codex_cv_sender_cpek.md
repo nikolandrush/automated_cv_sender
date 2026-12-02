@@ -40,6 +40,43 @@
 | Реальная проверка Alembic migration | PostgreSQL runtime-проверка ожидает доступную test DB |
 | Обработка конкурентного импорта | Savepoint/retry и DB identity constraints реализованы; PostgreSQL runtime-проверка не выполнена |
 
+### Аудит автономного цикла (2026-12-02)
+
+| Компонент | Текущее состояние | Недостающая функциональность / следующий шаг |
+|---|---|---|
+| Background Scheduler | Реализован опциональный asyncio scheduler с интервалом 45 минут по умолчанию | Включить после проверки production deployment |
+| Agent Orchestrator | Реализован persisted `AgentRun`, ручной запуск `POST /api/agent/run`, DOU RSS ingestion, scoring и подготовка одной Application с evidence-based CV | Добавить реальный authenticated submit channel |
+| Vacancy scoring | Реализован evidence-based score endpoint `GET /api/vacancies/{id}/score` с RoleProfile, confirmed facts и CV terms | Настроить пользовательские веса/порог после runtime-валидации |
+| Persistent State | Реализованы миграция `0006`, `AgentRun`, `Notification` | Добавить состояния ответа рекрутера и resume последнего шага workflow |
+| Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
+| Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
+| Source Adapters | Реализованы ручной JSON adapter и DOU RSS adapter; DOU polling защищён явным consent guard | Djinni, LinkedIn, robota.ua и Work.ua требуют отдельного реального API/HTML-контракта |
+| Application submission | Draft Application сохраняется; автоматическая отправка заблокирована без реального adapter; результат не фальсифицируется | Реализовать и проверить adapter с учётом CAPTCHA/MFA/legal consent границ |
+| Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
+| Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
+| Google Calendar | Есть `CalendarProvider` contract и planner rules | OAuth credentials и реальный Google Calendar provider не подключены |
+
+### Исследование следующей площадки (2026-12-02)
+
+| Площадка | Получение вакансий | Авторизация и автоматизация | Подача и статусы | Оценка |
+|---|---|---|---|---|
+| Djinni | Публичные страницы поиска; подтверждённого публичного candidate API/RSS для этого сценария не найдено | Требуется пользовательский аккаунт; автоматизированный доступ требует отдельного разрешения площадки | Подача через account UI; подтверждённый публичный submit API и status API не найден | Высокая продуктовая ценность, средняя техническая реализуемость: сначала discovery/user handoff, автономный submit только после разрешения |
+| LinkedIn | Официальные API требуют регистрации приложения и доступов; job APIs являются vetted/approved programs | User Agreement запрещает crawlers/scripts/robots для scraping и обход access controls | Apply/Apply Connect существует, но доступ к Apply Connect — партнёрская/approved интеграция; обычный personal workflow нельзя автоматизировать скрытыми запросами | Низкая для single-user agent без approved partner access |
+| Work.ua | Публичный пользовательский интерфейс; подтверждённого публичного job-search API/RSS для candidate workflow не найдено | Account нужен не всегда для просмотра, но нужен для features и отслеживания откликов; автоматизация submit не подтверждена | UI хранит факт отклика и позволяет следить за статусом вакансии; submit через UI | Средняя для handoff, низкая для автономной подачи |
+| robota.ua | Публичные vacancy pages; подтверждённого публичного candidate API/RSS не найдено | Требуется account для отклика; автоматизация через UI/API не подтверждена | Отклик и коммуникация через пользовательский workflow; публичный submit/status API не найден | Низкая/средняя для discovery, низкая для автономного submit |
+
+**Приоритет:** по продуктовой ценности первым источником выбирается Djinni. Work.ua ранее рассматривался как наиболее безопасный handoff-эксперимент, но это не означает, что он важнее для пользователя. Djinni даёт более релевантный поток IT-вакансий и прямой account workflow; при этом публичный candidate API/RSS и допустимый автономный submit пока не подтверждены. Поэтому следующий рабочий этап — исследовать и подключить Djinni в режиме, разрешённом площадкой: сначала discovery/user handoff, затем автономная подача только при наличии официального разрешения и подтверждения результата. Work.ua, DOU и robota.ua остаются следующими источниками примерно одного приоритета. LinkedIn остаётся отдельным низкоприоритетным вариантом без approved partner access.
+
+**Проверки автономного ядра:** DOU polling не выполняется при `DOU_AUTOMATION_CONSENT=false`; scheduler создаётся только при `AUTONOMOUS_AGENT_ENABLED=true` и использует `AUTONOMOUS_POLL_INTERVAL_MINUTES`; PostgreSQL advisory lock не допускает параллельный цикл, а следующий цикл помечает оставшийся `running` AgentRun как interrupted/failed. Runtime-проверка этих условий требует доступной PostgreSQL test DB.
+
+### Work.ua Discovery + User Handoff (исследование 2026-12-02)
+
+Официальные материалы Work.ua подтверждают пользовательские рассылки по сохранённым поискам через email, Telegram, Viber, уведомления сайта и push, но не дают публичного candidate RSS/API с полями вакансии, предназначенного для внешнего job-search agent. Найденные API/CRM-интеграции относятся к employer-side СУН и импорту кандидатов, а не к поиску и отклику соискателя. Условия Work.ua регулируют использование сервиса и обработку персональных данных; автоматический Apply через UI не подключается.
+
+Результат: Work.ua SourceAdapter не реализован, поскольку допустимый machine-readable discovery endpoint не подтверждён. Разрешённый следующий вариант — адаптер входящих уведомлений пользователя (email/Telegram) после отдельного подключения соответствующего канала и согласия пользователя. Такой адаптер должен извлекать прямую ссылку на вакансию, после чего существующие ingestion, deduplication, scoring, CV adaptation, `ready_for_submission`, notification queue и `confirm-submission` могут использоваться без изменения архитектуры.
+
+Live-ограничение: в текущем sandbox нет доступа к пользовательской почте/Telegram, Work.ua account или внешнему runtime; live feed/API validation не выполнялась.
+
 Система должна обеспечивать:
 
 1. Учёт вакансий из нескольких источников.
@@ -95,7 +132,7 @@
 
 Не подключать Qdrant или другую Vector DB для дедупликации вакансий. Для текущей задачи достаточно нормализации строк и простого fuzzy matching.
 
-LLM-интеграцию проектировать через отдельный provider interface. Конкретного провайдера не зашивать в бизнес-логику.
+LLM-интеграцию проектировать через отдельный provider interface. Для текущего single-user приложения допускается только локальный provider (Ollama/совместимый loopback runtime), выключенный по умолчанию. Внешние LLM/API не используются. Детерминированный evidence-based scoring остаётся источником истины; локальная модель может формулировать объяснения и простые ответы только из подтверждённых Candidate Facts.
 
 ## 4. Основная архитектура данных
 

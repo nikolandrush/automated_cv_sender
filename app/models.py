@@ -9,6 +9,7 @@ from app.db import Base
 
 class ApplicationStatus(StrEnum):
     DRAFT = "draft"
+    READY_FOR_SUBMISSION = "ready_for_submission"
     SUBMITTED = "submitted"
     FOLLOW_UP = "follow_up"
     INTERVIEW = "interview"
@@ -84,6 +85,8 @@ class Application(Base):
     submission_url: Mapped[str | None] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(50), default=ApplicationStatus.DRAFT, nullable=False)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    submission_reference: Mapped[str | None] = mapped_column(String(500))
+    submission_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
@@ -186,4 +189,30 @@ class Interview(Base):
     status: Mapped[str] = mapped_column(String(50), default="planned", nullable=False)
     preparation_hours: Mapped[int] = mapped_column(default=10, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="running")
+    started_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(100), nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
 

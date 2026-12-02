@@ -1,0 +1,154 @@
+"""Safe autonomous-cycle primitives.
+
+The orchestrator persists every run and creates user notifications for work that
+cannot be completed safely. It never treats a click, a prepared application, or
+an unavailable adapter as a successful submission.
+"""
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.ingestion import PostingIdentityConflict, ingest_posting
+from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile
+from app.resume_generator import AdaptedResumeProvider
+from app.scoring import score_vacancy
+from app.sources.dou import DOUAdapter
+
+
+@dataclass(frozen=True)
+class ActionDecision:
+    action: str
+    allowed: bool
+    reason: str
+
+
+class ActionPolicy:
+    """Decide whether an external action is safe and supported."""
+
+    def __init__(self, auto_submit: bool | None = None) -> None:
+        self.auto_submit = settings.autonomous_auto_submit if auto_submit is None else auto_submit
+
+    def submit_application(self, application: Application, *, submit_adapter_available: bool) -> ActionDecision:
+        if not self.auto_submit:
+            return ActionDecision("submit_application", False, "Automatic submission is disabled by policy")
+        if application.status not in {ApplicationStatus.DRAFT, ApplicationStatus.READY_FOR_SUBMISSION}:
+            return ActionDecision("submit_application", False, "Application is not in draft state; duplicate submission is forbidden")
+        if not application.submission_url:
+            return ActionDecision("submit_application", False, "No verified submission channel is available")
+        if not submit_adapter_available:
+            return ActionDecision("submit_application", False, "No real submission adapter is connected")
+        return ActionDecision("submit_application", True, "Application has a verified channel and can be submitted")
+
+
+class AgentOrchestrator:
+    """Run one persisted monitoring cycle without pretending unsupported work succeeded."""
+
+    def __init__(self, db: Session, policy: ActionPolicy | None = None) -> None:
+        self.db = db
+        self.policy = policy or ActionPolicy()
+
+    def _notify_once(self, kind: str, title: str, body: str) -> None:
+        dedupe_key = f"{kind}:{title}"
+        existing = self.db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key))
+        if existing is None:
+            self.db.add(Notification(kind=kind, dedupe_key=dedupe_key, title=title, body=body))
+
+    def _prepare_application(self, posting, vacancy) -> bool:
+        """Persist one evidence-backed draft application for a newly discovered posting."""
+        if vacancy is None or posting is None:
+            return False
+        existing = self.db.scalar(select(Application).where(Application.posting_id == posting.id))
+        if existing is not None:
+            return False
+        profiles = list(self.db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived").order_by(ResumeProfile.id)))
+        roles = list(self.db.scalars(select(RoleProfile).where(RoleProfile.enabled.is_(True))))
+        facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
+        score = score_vacancy(vacancy, roles, profiles, facts)
+        if not score.eligible:
+            self._notify_once("vacancy_not_eligible", f"DOU vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+            return False
+        profile = next((item for item in profiles if any(item_title.casefold() in vacancy.role_title.casefold() or vacancy.role_title.casefold() in item_title.casefold() for item_title in (item.target_titles or []))), profiles[0] if profiles else None)
+        if profile is None:
+            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "No ResumeProfile is available for this vacancy; no application was created.")
+            return False
+        result = AdaptedResumeProvider().generate(profile, vacancy, facts)
+        latest = self.db.scalar(select(func.max(ResumeVersion.version_number)).where(ResumeVersion.resume_profile_id == profile.id)) or 0
+        version = ResumeVersion(resume_profile_id=profile.id, vacancy_id=vacancy.id, version_number=latest + 1, content=result.content, generation_method=result.generation_method, gap_analysis=result.gap_analysis, used_fact_ids=result.used_fact_ids)
+        self.db.add(version)
+        self.db.flush()
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform="dou", submission_url=posting.application_url, status="ready_for_submission", notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated DOU flow.")
+        self.db.add(application)
+        self.db.flush()
+        self._notify_once("submission_requires_auth", f"DOU application prepared: {vacancy.role_title}", "CV and draft Application are saved. DOU has no connected submission API/session, so the agent did not claim successful submission.")
+        return True
+
+    def run_once(self) -> dict[str, int | str]:
+        locked = bool(self.db.scalar(select(text("pg_try_advisory_lock(73194201)"))))
+        if not locked:
+            return {"status": "skipped", "reason": "another autonomous cycle is already running"}
+        interrupted = list(self.db.scalars(select(AgentRun).where(AgentRun.status == "running")))
+        for previous in interrupted:
+            previous.status = "failed"
+            previous.error = "Recovered as interrupted on the next autonomous cycle"
+            previous.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        self.db.commit()
+        run = AgentRun(run_type="monitor_sources", status="running")
+        self.db.add(run)
+        self.db.commit()
+        summary: dict[str, int | str] = {"sources_checked": 0, "adapters_available": 0, "postings_seen": 0, "postings_ingested": 0, "applications_prepared": 0, "notifications_created": 0}
+        try:
+            sources = list(self.db.scalars(select(JobSource).where(JobSource.enabled.is_(True)).order_by(JobSource.priority, JobSource.name)))
+            for source in sources:
+                summary["sources_checked"] = int(summary["sources_checked"]) + 1
+                if source.collection_method == "manual":
+                    continue
+                if source.name.casefold() == "dou" and not settings.dou_automation_consent:
+                    self._notify_once("source_consent_required", "DOU automation consent required", "DOU exposes a public RSS feed, but its rules restrict automated access without consent. Set DOU_AUTOMATION_CONSENT=true only after obtaining permission.")
+                    summary["notifications_created"] = int(summary["notifications_created"]) + 1
+                    continue
+                adapter = DOUAdapter(feed_url=source.base_url or DOUAdapter().feed_url) if source.name.casefold() == "dou" and source.collection_method == "rss" else None
+                if adapter is not None:
+                    summary["adapters_available"] = int(summary["adapters_available"]) + 1
+                    try:
+                        for parsed in adapter.parse_many(adapter.fetch(), source.base_url):
+                            summary["postings_seen"] = int(summary["postings_seen"]) + 1
+                            try:
+                                _vacancy, _posting, _match_type, _warning = ingest_posting(parsed, self.db)
+                                summary["postings_ingested"] = int(summary["postings_ingested"]) + 1
+                                if self._prepare_application(_posting, _vacancy):
+                                    summary["applications_prepared"] = int(summary.get("applications_prepared", 0)) + 1
+                            except PostingIdentityConflict as exc:
+                                self._notify_once("posting_identity_conflict", "DOU posting identity conflict", str(exc))
+                                summary["notifications_created"] = int(summary["notifications_created"]) + 1
+                    except Exception as exc:
+                        self._notify_once("source_fetch_failed", f"Source fetch failed: {source.name}", str(exc))
+                        summary["notifications_created"] = int(summary["notifications_created"]) + 1
+                    continue
+                # A source is only considered available when a real adapter is registered.
+                self._notify_once(
+                    "source_adapter_required",
+                    f"Source adapter required: {source.name}",
+                    f"{source.name} is enabled but has no connected SourceAdapter. No listings were fetched or invented.",
+                )
+                summary["notifications_created"] = int(summary["notifications_created"]) + 1
+            run.status = "completed"
+            run.summary = summary
+            run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            self.db.commit()
+            self.db.execute(text("SELECT pg_advisory_unlock(73194201)"))
+            self.db.commit()
+            return summary
+        except Exception as exc:
+            self.db.rollback()
+            run.status = "failed"
+            run.error = str(exc)
+            run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            self.db.add(run)
+            self.db.commit()
+            self.db.execute(text("SELECT pg_advisory_unlock(73194201)"))
+            self.db.commit()
+            raise
+

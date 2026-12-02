@@ -1,33 +1,58 @@
+import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
-from app.models import (Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, RoleProfile,
-                        ResumeProfile, ResumeVersion, Vacancy, VacancyPosting)
+from app.db import SessionLocal, get_db
+from app.models import (AgentRun, Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, Notification,
+                        RoleProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting)
+from app.scoring import score_vacancy
+from app.autonomy import AgentOrchestrator
+from app.scheduler import autonomous_loop
 from app.normalization import normalize_text, role_similarity
 from app.resume_generator import AdaptedResumeProvider, DraftResumeProvider
 from app.ingestion import PostingIdentityConflict, ingest_posting
+from app.local_model import OllamaProvider, build_evidence_prompt
 from app.sources.manual import parse_json_posting
 from app.telemetry import configure_telemetry
+from app.verification import router as verification_router
 from app.schemas import (
     ApplicationCreate, ApplicationRead, CompanyCreate, CompanyRead, PostingCreate, PostingRead,
     ApplicationStatusHistoryRead, ApplicationStatusUpdate, CandidateFactCreate, CandidateFactRead, IngestPostingRequest,
     IngestPostingResponse, JobSourceCreate, JobSourceRead, ResumeProfileCreate, ResumeProfileRead, ResumeVersionCreate,
     ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, VacancyCreate, VacancyRead,
+    LocalAnswerRequest,
 )
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    yield
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(autonomous_loop(stop_event)) if settings.autonomous_agent_enabled else None
+    try:
+        yield
+    finally:
+        if task is not None:
+            stop_event.set()
+            await task
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 configure_telemetry(app)
+app.include_router(verification_router)
+app.mount("/static", StaticFiles(directory="web"), name="static")
+
+
+@app.get("/", include_in_schema=False)
+async def frontend() -> FileResponse:
+    return FileResponse(Path("web/index.html"))
 
 
 @app.post("/api/ingest/posting", response_model=IngestPostingResponse, status_code=201)
@@ -43,6 +68,69 @@ async def ingest_posting_endpoint(payload: IngestPostingRequest, db: Session = D
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/agent/model-status")
+async def model_status() -> dict[str, object]:
+    return {
+        "enabled": settings.local_llm_enabled,
+        "provider": "ollama_local" if settings.local_llm_enabled else None,
+        "model": settings.local_llm_model if settings.local_llm_enabled else None,
+        "endpoint": settings.local_llm_base_url if settings.local_llm_enabled else None,
+        "external_provider": False,
+    }
+
+
+@app.post("/api/agent/answer")
+async def answer_application_question(payload: LocalAnswerRequest, db: Session = Depends(get_db)) -> dict[str, object]:
+    if not settings.local_llm_enabled:
+        raise HTTPException(409, "Local model is disabled; enable LOCAL_LLM_ENABLED for this machine only")
+    vacancy = db.get(Vacancy, payload.vacancy_id) if payload.vacancy_id is not None else None
+    if payload.vacancy_id is not None and vacancy is None:
+        raise HTTPException(404, "Vacancy not found")
+    facts = list(db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
+    evidence = [fact.fact for fact in facts]
+    context = f"{vacancy.role_title}\n{vacancy.description or ''}" if vacancy else None
+    prompt = build_evidence_prompt(payload.question, evidence, context)
+    try:
+        result = OllamaProvider(settings.local_llm_base_url, settings.local_llm_model, settings.local_llm_timeout_seconds).generate(prompt)
+    except Exception as exc:
+        raise HTTPException(503, f"Local model unavailable: {exc}") from exc
+    return {"answer": result.text, "model": result.model, "requires_user_input": result.text.strip() == "NEEDS_USER_INPUT"}
+
+
+@app.get("/api/agent/status")
+async def agent_status(db: Session = Depends(get_db)) -> dict[str, object]:
+    latest = db.scalar(select(AgentRun).order_by(AgentRun.id.desc()))
+    pending = db.scalar(select(func.count(Notification.id)).where(Notification.status == "pending")) or 0
+    return {
+        "enabled": settings.autonomous_agent_enabled,
+        "poll_interval_minutes": settings.autonomous_poll_interval_minutes,
+        "latest_run": {"id": latest.id, "status": latest.status, "summary": latest.summary} if latest else None,
+        "pending_notifications": pending,
+    }
+
+
+@app.post("/api/agent/run", status_code=201)
+async def run_agent_once(db: Session = Depends(get_db)) -> dict[str, object]:
+    return AgentOrchestrator(db).run_once()
+
+
+@app.get("/api/notifications")
+async def list_notifications(status: str = "pending", db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    items = list(db.scalars(select(Notification).where(Notification.status == status).order_by(Notification.created_at.desc())))
+    return [{"id": item.id, "kind": item.kind, "title": item.title, "body": item.body, "status": item.status, "application_id": item.application_id, "created_at": item.created_at} for item in items]
+
+
+@app.post("/api/notifications/{notification_id}/acknowledge")
+async def acknowledge_notification(notification_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    item = db.get(Notification, notification_id)
+    if item is None:
+        raise HTTPException(404, "Notification not found")
+    item.status = "acknowledged"
+    item.acknowledged_at = datetime.utcnow()
+    db.commit()
+    return {"id": item.id, "status": item.status}
 
 
 @app.post("/api/role-profiles", response_model=RoleProfileRead, status_code=201)
@@ -177,6 +265,17 @@ async def list_vacancies(db: Session = Depends(get_db)) -> list[Vacancy]:
     return list(db.scalars(select(Vacancy).order_by(Vacancy.created_at.desc())))
 
 
+@app.get("/api/vacancies/{vacancy_id}/score")
+async def score_vacancy_endpoint(vacancy_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    vacancy = db.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404, "Vacancy not found")
+    roles = list(db.scalars(select(RoleProfile).where(RoleProfile.enabled.is_(True))))
+    resumes = list(db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived")))
+    facts = list(db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
+    return score_vacancy(vacancy, roles, resumes, facts).as_dict()
+
+
 @app.get("/api/vacancies/{vacancy_id}/merge-candidates")
 async def merge_candidates(vacancy_id: int, threshold: float = 0.88, db: Session = Depends(get_db)) -> list[dict[str, object]]:
     vacancy = db.get(Vacancy, vacancy_id)
@@ -203,6 +302,8 @@ async def create_posting(payload: PostingCreate, db: Session = Depends(get_db)) 
 
 @app.post("/api/applications", response_model=ApplicationRead, status_code=201)
 async def create_application(payload: ApplicationCreate, db: Session = Depends(get_db)) -> Application:
+    if payload.status == "submitted" and (not payload.submission_reference or payload.submission_confirmed_at is None):
+        raise HTTPException(422, "submitted requires a confirmed submission_reference and submission_confirmed_at")
     if db.get(Vacancy, payload.vacancy_id) is None:
         raise HTTPException(404, "Vacancy not found")
     if payload.posting_id is not None and db.get(VacancyPosting, payload.posting_id) is None:
@@ -237,17 +338,39 @@ async def confirm_posting(posting_id: int, db: Session = Depends(get_db)) -> Vac
 
 @app.patch("/api/applications/{application_id}/status", response_model=ApplicationRead)
 async def update_application_status(application_id: int, payload: ApplicationStatusUpdate, db: Session = Depends(get_db)) -> Application:
-    allowed = {"draft", "submitted", "follow_up", "interview", "offer", "rejected", "withdrawn"}
+    allowed = {"draft", "ready_for_submission", "submitted", "follow_up", "interview", "offer", "rejected", "withdrawn"}
     if payload.status not in allowed:
         raise HTTPException(422, "Unsupported application status")
     application = db.get(Application, application_id)
     if application is None:
         raise HTTPException(404, "Application not found")
+    if payload.status == "submitted":
+        raise HTTPException(422, "Use /confirm-submission with an external confirmation reference")
     previous = application.status
     if previous == payload.status:
         return application
     application.status = payload.status
     db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status=payload.status, note=payload.note))
+    db.commit()
+    db.refresh(application)
+    return application
+
+
+@app.post("/api/applications/{application_id}/confirm-submission", response_model=ApplicationRead)
+async def confirm_submission(application_id: int, submission_reference: str, db: Session = Depends(get_db)) -> Application:
+    application = db.get(Application, application_id)
+    if application is None:
+        raise HTTPException(404, "Application not found")
+    if application.status == "submitted":
+        return application
+    if application.status not in {"draft", "ready_for_submission"}:
+        raise HTTPException(422, "Only draft or ready_for_submission applications can be confirmed")
+    previous = application.status
+    application.status = "submitted"
+    application.submission_reference = submission_reference
+    application.submission_confirmed_at = datetime.utcnow()
+    application.submitted_at = application.submission_confirmed_at
+    db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=f"External submission confirmed: {submission_reference}"))
     db.commit()
     db.refresh(application)
     return application
@@ -283,4 +406,9 @@ async def list_applications(vacancy_id: int, db: Session = Depends(get_db)) -> l
     if db.get(Vacancy, vacancy_id) is None:
         raise HTTPException(404, "Vacancy not found")
     return list(db.scalars(select(Application).where(Application.vacancy_id == vacancy_id).order_by(Application.created_at)))
+
+
+@app.get("/api/applications", response_model=list[ApplicationRead])
+async def list_all_applications(db: Session = Depends(get_db)) -> list[Application]:
+    return list(db.scalars(select(Application).order_by(Application.created_at.desc())))
 

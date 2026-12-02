@@ -48,6 +48,7 @@ def evaluate_slot(received_at: datetime, slot: InterviewSlot, existing_events: l
     planner = planner or PlannerSettings()
     if slot.starts_at < received_at + timedelta(hours=planner.minimum_preparation_hours):
         return BookingDecision(False, f"Interview must be at least {planner.minimum_preparation_hours} hours after the offer was received")
+    same_topic_group = False
     for event in existing_events:
         overlaps = slot.starts_at < event.ends_at and event.starts_at < slot.ends_at
         if overlaps:
@@ -55,7 +56,8 @@ def evaluate_slot(received_at: datetime, slot: InterviewSlot, existing_events: l
         if event.ends_at <= slot.starts_at and event.topic is not None:
             gap = slot.starts_at - event.ends_at
             same_group = event.topic == slot.topic and event.resume_profile_id == slot.resume_profile_id
+            same_topic_group = same_topic_group or same_group
             required_gap = timedelta(minutes=planner.same_topic_gap_minutes) if same_group else timedelta(hours=planner.different_topic_gap_hours)
             if gap < required_gap:
                 return BookingDecision(False, f"At least {required_gap.total_seconds() / 3600:g} hours is required between different interview directions" if not same_group else f"At least {planner.same_topic_gap_minutes} minutes is required between interviews in the same topic group", same_group)
-    return BookingDecision(True, "Slot satisfies preparation and conflict rules")
+    return BookingDecision(True, "Slot satisfies preparation and conflict rules", same_topic_group)

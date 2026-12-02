@@ -19,6 +19,7 @@ PostgreSQL is the only supported database. SQLite is not used as a fallback, dev
 - Application lifecycle, status history, duplicate protection, and explicit duplicate-application creation.
 - Resume profiles, versions, candidate facts with evidence status, and gap analysis.
 - Configurable interview planning rules: preparation time, same-topic spacing, different-topic spacing, and calendar conflict detection.
+- Optional autonomous agent cycle with persisted runs, action policy, and a PostgreSQL notification queue (`/api/agent/status`, `/api/agent/run`).
 - Provider contracts for future job-board and Google Calendar integrations.
 
 ## Stack
@@ -59,6 +60,12 @@ Run the API:
 ```
 
 Swagger UI is available at `/docs`.
+
+The project dashboard is available at `/`. It shows API health, current entities, ingestion results, verification status, and runtime observability state.
+
+For a complete local stack, run `docker compose up --build`. The dashboard is then at `http://localhost:8000/`; Compose PostgreSQL is published on host port `55432` (the app uses `postgres:5432` internally), and Jaeger is at `http://localhost:16686`.
+
+When enabled with `OTEL_ENABLED=true`, OpenTelemetry exports traces to Jaeger at `http://localhost:4317`; the Jaeger UI is available at `http://localhost:16686` when the Compose service is running.
 
 Current migration chain:
 
@@ -103,10 +110,12 @@ tests/                API, unit, and PostgreSQL integration tests
 
 ## Current limitations
 
-- No live job-board scraping adapter is connected yet.
+- DOU public RSS discovery is connected; other job-board adapters are not connected yet.
+- DOU polling is disabled by default until explicit automation consent is obtained (`DOU_AUTOMATION_CONSENT=true`).
 - Google Calendar is not connected; calendar logic is provider-based and tested independently.
+- No external LLM is connected. Matching is deterministic and evidence-based. An optional local Ollama provider is loopback-only, disabled by default, and may answer simple application questions only from confirmed candidate facts.
 - PostgreSQL Alembic runtime and concurrency validation require an accessible PostgreSQL server.
-- Automated application submission, CAPTCHA bypass, and mass browser automation are out of scope for the MVP.
+- Automated submission is policy-guarded and remains unavailable until a real, verified platform adapter is connected; CAPTCHA bypass and mass browser automation are never attempted.
 
 The single source of project requirements is [docs/codex_cv_sender_cpek.md](docs/codex_cv_sender_cpek.md).
 

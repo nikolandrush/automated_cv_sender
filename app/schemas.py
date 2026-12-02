@@ -59,6 +59,8 @@ class ApplicationCreate(BaseModel):
     submission_url: str | None = None
     status: str = "draft"
     submitted_at: datetime | None = None
+    submission_reference: str | None = None
+    submission_confirmed_at: datetime | None = None
     notes: str | None = None
     allow_duplicate: bool = False
 
@@ -170,4 +172,9 @@ class CandidateFactCreate(BaseModel):
 class CandidateFactRead(CandidateFactCreate):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+
+class LocalAnswerRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    vacancy_id: int | None = None
 
