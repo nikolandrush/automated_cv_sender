@@ -16,6 +16,7 @@ from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, 
 from app.resume_generator import AdaptedResumeProvider
 from app.scoring import score_vacancy
 from app.sources.dou import DOUAdapter
+from app.sources.djinni import DjinniAdapter
 
 
 @dataclass(frozen=True)
@@ -79,10 +80,11 @@ class AgentOrchestrator:
         version = ResumeVersion(resume_profile_id=profile.id, vacancy_id=vacancy.id, version_number=latest + 1, content=result.content, generation_method=result.generation_method, gap_analysis=result.gap_analysis, used_fact_ids=result.used_fact_ids)
         self.db.add(version)
         self.db.flush()
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform="dou", submission_url=posting.application_url, status="ready_for_submission", notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated DOU flow.")
+        platform = posting.platform.casefold()
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status="ready_for_submission", notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.flush()
-        self._notify_once("submission_requires_auth", f"DOU application prepared: {vacancy.role_title}", "CV and draft Application are saved. DOU has no connected submission API/session, so the agent did not claim successful submission.")
+        self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} has no connected submission API/session, so the agent did not claim successful submission.")
         return True
 
     def run_once(self) -> dict[str, int | str]:
@@ -109,7 +111,12 @@ class AgentOrchestrator:
                     self._notify_once("source_consent_required", "DOU automation consent required", "DOU exposes a public RSS feed, but its rules restrict automated access without consent. Set DOU_AUTOMATION_CONSENT=true only after obtaining permission.")
                     summary["notifications_created"] = int(summary["notifications_created"]) + 1
                     continue
-                adapter = DOUAdapter(feed_url=source.base_url or DOUAdapter().feed_url) if source.name.casefold() == "dou" and source.collection_method == "rss" else None
+                source_name = source.name.casefold()
+                adapter = None
+                if source.collection_method == "rss" and source_name == "dou":
+                    adapter = DOUAdapter(feed_url=source.base_url or DOUAdapter().feed_url)
+                elif source.collection_method == "rss" and source_name == "djinni":
+                    adapter = DjinniAdapter(feed_url=source.base_url or DjinniAdapter().feed_url)
                 if adapter is not None:
                     summary["adapters_available"] = int(summary["adapters_available"]) + 1
                     try:

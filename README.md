@@ -110,12 +110,12 @@ tests/                API, unit, and PostgreSQL integration tests
 
 ## Current limitations
 
-- DOU public RSS discovery is connected; other job-board adapters are not connected yet.
+- DOU and Djinni public RSS discovery are connected; authenticated submission adapters are not connected yet.
 - DOU polling is disabled by default until explicit automation consent is obtained (`DOU_AUTOMATION_CONSENT=true`).
 - Google Calendar is not connected; calendar logic is provider-based and tested independently.
-- No external LLM is connected. Matching is deterministic and evidence-based. An optional local Ollama provider is loopback-only, disabled by default, and may answer simple application questions only from confirmed candidate facts.
+- No external LLM is connected. Matching is deterministic and evidence-based. An optional local Ollama provider is loopback-only, disabled by default, and may answer application questions only from confirmed candidate facts. It is the planned local model for the future authenticated submission workflow; it must not invent answers or make eligibility decisions.
 - PostgreSQL Alembic runtime and concurrency validation require an accessible PostgreSQL server.
-- Automated submission is policy-guarded and remains unavailable until a real, verified platform adapter is connected; CAPTCHA bypass and mass browser automation are never attempted.
+- Automated submission is policy-guarded and remains unavailable until a real, verified, authenticated platform adapter is connected and tested. The intended Djinni path is: RSS discovery → evidence-based CV/answer preparation → authenticated submit adapter → external confirmation. CAPTCHA bypass and mass browser automation are never attempted.
 
 The single source of project requirements is [docs/codex_cv_sender_cpek.md](docs/codex_cv_sender_cpek.md).
 

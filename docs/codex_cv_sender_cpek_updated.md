@@ -68,7 +68,7 @@ Stage 3 считается **`IMPLEMENTATION COMPLETE / INFRASTRUCTURE VALIDATIO
 Пока НЕ реализовывать:
 
 - автоматический scraping всех job-платформ;
-- автоматическую отправку заявок;
+- автоматическую отправку заявок без разрешённого authenticated adapter и подтверждаемого результата;
 - обход CAPTCHA и защит сайтов;
 - браузерную автоматизацию массовой отправки;
 - сложную ML/embedding-based дедупликацию;
@@ -94,7 +94,7 @@ Stage 3 считается **`IMPLEMENTATION COMPLETE / INFRASTRUCTURE VALIDATIO
 
 Не подключать Qdrant или другую Vector DB для дедупликации вакансий. Для текущей задачи достаточно нормализации строк и простого fuzzy matching.
 
-LLM-интеграцию проектировать через отдельный provider interface. Конкретного провайдера не зашивать в бизнес-логику.
+LLM-интеграцию проектировать через отдельный provider interface. Для этого проекта обязательный целевой runtime — локальная Ollama-модель через loopback endpoint; внешние LLM/API не используются. Модель помогает формировать ответы на вопросы отклика только из подтверждённых Candidate Facts и возвращает `NEEDS_USER_INPUT`, если данных недостаточно. Она не заменяет deterministic scoring, policy checks или внешний submit confirmation.
 
 ## 4. Основная архитектура данных
 
