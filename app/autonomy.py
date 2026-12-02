@@ -69,7 +69,8 @@ class AgentOrchestrator:
         facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
         score = score_vacancy(vacancy, roles, profiles, facts)
         if not score.eligible:
-            self._notify_once("vacancy_not_eligible", f"DOU vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+            platform = next((item.platform for item in vacancy.postings if item.platform), "source")
+            self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
             return False
         profile = next((item for item in profiles if any(item_title.casefold() in vacancy.role_title.casefold() or vacancy.role_title.casefold() in item_title.casefold() for item_title in (item.target_titles or []))), profiles[0] if profiles else None)
         if profile is None:
