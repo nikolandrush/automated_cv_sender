@@ -300,6 +300,11 @@ async def create_posting(payload: PostingCreate, db: Session = Depends(get_db)) 
     return posting
 
 
+@app.get("/api/postings", response_model=list[PostingRead])
+async def list_postings(db: Session = Depends(get_db)) -> list[VacancyPosting]:
+    return list(db.scalars(select(VacancyPosting).order_by(VacancyPosting.last_seen_at.desc())))
+
+
 @app.post("/api/applications", response_model=ApplicationRead, status_code=201)
 async def create_application(payload: ApplicationCreate, db: Session = Depends(get_db)) -> Application:
     if payload.status == "submitted" and (not payload.submission_reference or payload.submission_confirmed_at is None):

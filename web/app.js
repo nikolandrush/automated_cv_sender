@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-const state = { health: null, companies: [], vacancies: [], applications: [], resumes: [], sources: [], verification: null, observability: null, agent: null, notifications: [] };
+const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], verification: null, observability: null, agent: null, notifications: [] };
 
 async function api(path, options = {}) {
   const response = await fetch(path, options);
@@ -27,13 +27,18 @@ function setApiStatus(online, detail = '') {
 }
 
 function renderVacancyTable(items, target) {
-  $(target).innerHTML = items.length ? `<table><thead><tr><th>Role</th><th>Company</th><th>Status</th><th>ID</th></tr></thead><tbody>${items.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); return `<tr><td>${escapeHtml(vacancy.role_title)}</td><td>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}</td><td><span class="tag">${escapeHtml(vacancy.status)}</span></td><td>${escapeHtml(vacancy.id)}</td></tr>`; }).join('')}</tbody></table>` : empty('No vacancies yet.');
+  $(target).innerHTML = items.length ? `<table><thead><tr><th>Role</th><th>Company</th><th>Sources</th><th>Review</th><th>Application</th></tr></thead><tbody>${items.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); const postings = state.postings.filter((item) => item.vacancy_id === vacancy.id); const application = state.applications.find((item) => item.vacancy_id === vacancy.id); return `<tr><td><strong>${escapeHtml(vacancy.role_title)}</strong><small class="table-sub">#${escapeHtml(vacancy.id)}</small></td><td>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}</td><td>${postings.length ? postings.map((item) => `<span class="tag tag-source">${escapeHtml(item.platform)}</span>`).join(' ') : '—'}</td><td><span class="tag">${escapeHtml(postings.some((item) => item.status === 'pending_review') ? 'pending review' : 'tracked')}</span></td><td>${application ? `<span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span>` : 'Not prepared'}</td></tr>`; }).join('')}</tbody></table>` : empty('No vacancies yet.');
 }
 function renderVacancyCards() {
   $('#vacancies-list').innerHTML = state.vacancies.length ? state.vacancies.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); return `<article class="card"><h3>${escapeHtml(vacancy.role_title)}</h3><p>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}</p><p><span class="tag">${escapeHtml(vacancy.status)}</span> · vacancy #${escapeHtml(vacancy.id)}</p><p>${escapeHtml(vacancy.location || vacancy.work_format || 'Location not specified')}</p></article>`; }).join('') : empty('No vacancies yet. Create one or import a posting.');
 }
 function renderApplications() {
-  $('#applications-list').innerHTML = state.applications.length ? state.applications.map((application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); return `<article class="card"><h3>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</h3><p><span class="tag">${escapeHtml(application.status)}</span> · application #${escapeHtml(application.id)}</p><p>${escapeHtml(application.submission_platform || 'Platform not specified')}</p><p>${escapeHtml(application.notes || 'No notes')}</p></article>`; }).join('') : empty('No applications recorded yet.');
+  const render = (application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); const posting = state.postings.find((item) => item.id === application.posting_id); return `<article class="card application-card"><div class="card-kicker">APPLICATION #${escapeHtml(application.id)}</div><h3>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</h3><p><span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span> · ${escapeHtml(application.submission_platform || posting?.platform || 'Platform not specified')}</p><p class="muted">${posting?.posting_url ? `<a href="${escapeHtml(posting.posting_url)}" target="_blank" rel="noreferrer">Open vacancy</a>` : 'No source posting URL'}</p><p>${application.submission_reference ? `Confirmed reference: <code>${escapeHtml(application.submission_reference)}</code>` : 'No external submission confirmation yet.'}</p><p>${escapeHtml(application.notes || 'No notes')}</p></article>`; };
+  $('#applications-list').innerHTML = state.applications.length ? state.applications.map(render).join('') : empty('No applications recorded yet.');
+  $('#applications-preview').innerHTML = state.applications.length ? state.applications.slice(0, 5).map((application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); return `<div class="list-item"><strong>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</strong><small><span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span> · ${escapeHtml(application.submission_platform || 'platform unknown')}${application.submission_reference ? ` · confirmed` : ''}</small></div>`; }).join('') : empty('No applications recorded yet.');
+}
+function renderReviewQueue() {
+  $('#review-preview').innerHTML = state.vacancies.length ? state.vacancies.slice(0, 8).map((vacancy) => { const postings = state.postings.filter((item) => item.vacancy_id === vacancy.id); const application = state.applications.find((item) => item.vacancy_id === vacancy.id); const company = state.companies.find((item) => item.id === vacancy.company_id); return `<div class="list-item"><strong>${escapeHtml(vacancy.role_title)}</strong><small>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)} · ${postings.length} source${postings.length === 1 ? '' : 's'} · ${application ? `application ${escapeHtml(application.status)}` : 'not applied'}</small></div>`; }).join('') : empty('No considered vacancies yet.');
 }
 function renderResumes() {
   const html = state.resumes.length ? state.resumes.map((resume) => `<article class="card"><h3>${escapeHtml(resume.name)}</h3><p>${escapeHtml(resume.slug)}</p><p>${escapeHtml(resume.status)} · profile #${escapeHtml(resume.id)}</p><p>${escapeHtml((resume.target_titles || []).join(', ') || 'No target titles')}</p></article>`).join('') : empty('No resume profiles loaded. Run the seed script after migrations.');
@@ -57,17 +62,19 @@ function renderAgent() {
   $('#agent-notifications').innerHTML = state.notifications.length ? state.notifications.map((item) => `<div class="list-item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.body)} · ${escapeHtml(item.status)}</small></div>`).join('') : `<div class="list-item"><strong>No pending notifications</strong><small>${latest ? `Last run #${escapeHtml(latest.id)}: ${escapeHtml(latest.status)}` : 'No agent run recorded yet.'}</small></div>`;
 }
 function renderAll() {
-  $('#metrics').innerHTML = [metric('COMPANIES', state.companies.length), metric('VACANCIES', state.vacancies.length), metric('APPLICATIONS', state.applications.length), metric('RESUME PROFILES', state.resumes.length)].join('');
-  renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderResumes(); renderSources(); renderVerification(); renderAgent();
+  const submitted = state.applications.filter((item) => item.status === 'submitted').length;
+  const reviewed = state.vacancies.length;
+  $('#metrics').innerHTML = [metric('COMPANIES', state.companies.length), metric('VACANCIES REVIEWED', reviewed, 'tracked in the system'), metric('APPLICATIONS', state.applications.length), metric('CONFIRMED SENT', submitted), metric('RESUME PROFILES', state.resumes.length)].join('');
+  renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderReviewQueue(); renderResumes(); renderSources(); renderVerification(); renderAgent();
 }
 async function loadDashboard() {
-  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
+  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
   const entries = await Promise.all(Object.entries(requests).map(async ([key, path]) => [key, await api(path)]));
   entries.forEach(([key, value]) => { state[key] = value; });
   setApiStatus(state.health?.status === 'ok'); renderAll();
 }
 async function loadDashboardSafe() {
-  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#resumes-list', '#sources-list', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
+  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#resumes-list', '#sources-list', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
 }
 function showView(name) { $$('.view').forEach((view) => view.classList.toggle('active-view', view.id === `view-${name}`)); $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === name)); $('#page-title').textContent = name.charAt(0).toUpperCase() + name.slice(1); }
 
