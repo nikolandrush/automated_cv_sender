@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], verification: null, observability: null, agent: null, notifications: [] };
+const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], interviews: [], calendarSettings: null, verification: null, observability: null, agent: null, notifications: [] };
 const languageLabels = {
   en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle' },
   uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл' },
@@ -73,7 +73,13 @@ function renderResumes() {
 }
 function renderSources() {
   $('#sources-list').innerHTML = state.sources.length ? state.sources.map((source) => `<article class="card"><h3>${escapeHtml(source.name)}</h3><p>${escapeHtml(source.base_url || 'URL not configured')}</p><p><span class="tag">${source.enabled ? 'enabled' : 'disabled'}</span> · ${escapeHtml(source.collection_method)}</p><p>Priority ${escapeHtml(source.priority)}</p></article>`).join('') : empty('No job sources configured.');
-  $('#search-profiles-list').innerHTML = state.searchProfiles.length ? state.searchProfiles.map((profile) => `<article class="card filter-card"><h3>${escapeHtml(profile.name)}</h3><p><span class="tag">${profile.enabled ? 'enabled (увімкнено)' : 'disabled (вимкнено)'}</span> · min score ${escapeHtml(profile.min_score)}</p><p><strong>Include (шукати):</strong> ${escapeHtml((profile.include_keywords || []).join(', '))}</p><p><strong>Exclude (не брати):</strong> ${escapeHtml((profile.exclude_keywords || []).join(', '))}</p><p><strong>Location (локація):</strong> ${escapeHtml((profile.location_keywords || []).join(', ') || 'any')}</p></article>`).join('') : empty('No search profiles configured.');
+  $('#search-profiles-list').innerHTML = state.searchProfiles.length ? state.searchProfiles.map((profile) => `<article class="card filter-card" data-profile-id="${escapeHtml(profile.id)}"><h3>${escapeHtml(profile.name)}</h3><label>Min score (мінімальний score)<input class="profile-min-score" type="number" min="0" max="100" value="${escapeHtml(profile.min_score)}" /></label><label>Include keywords (шукати, через кому)<textarea class="profile-include" rows="2">${escapeHtml((profile.include_keywords || []).join(', '))}</textarea></label><label>Exclude keywords (виключити, через кому)<textarea class="profile-exclude" rows="2">${escapeHtml((profile.exclude_keywords || []).join(', '))}</textarea></label><label class="checkbox-label"><input class="profile-enabled" type="checkbox" ${profile.enabled ? 'checked' : ''} /> Enabled (увімкнено)</label><button class="save-profile" type="button">Save filters (Зберегти фільтри)</button><p class="profile-save-result muted"></p></article>`).join('') : empty('No search profiles configured.');
+}
+function renderCalendar() {
+  const settings = state.calendarSettings || { minimum_preparation_hours: 10, same_topic_gap_minutes: 10, different_topic_gap_hours: 5 };
+  $('#calendar-rules').innerHTML = `<div class="rule"><strong>${escapeHtml(settings.minimum_preparation_hours)}h</strong><span>minimum preparation (мінімальна підготовка)</span></div><div class="rule"><strong>${escapeHtml(settings.same_topic_gap_minutes)}m</strong><span>same topic gap (інтервал тієї ж теми)</span></div><div class="rule"><strong>${escapeHtml(settings.different_topic_gap_hours)}h</strong><span>different topic gap (інтервал іншого напряму)</span></div>`;
+  $('#interview-application-select').innerHTML = state.applications.length ? '<option value="">Choose application (оберіть відгук)</option>' + state.applications.map((application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); return `<option value="${escapeHtml(application.id)}">#${escapeHtml(application.id)} · ${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</option>`; }).join('') : '<option value="">No applications yet (відгуків ще немає)</option>';
+  $('#interviews-list').innerHTML = state.interviews.length ? state.interviews.map((item) => `<article class="card"><h3>${escapeHtml(item.title)}</h3><p><span class="tag">${escapeHtml(item.status)}</span> · ${escapeHtml(item.topic)}</p><p>${new Date(item.starts_at).toLocaleString()} — ${new Date(item.ends_at).toLocaleTimeString()}</p><p class="muted">Application #${escapeHtml(item.application_id)} · preparation ${escapeHtml(item.preparation_hours)}h</p></article>`).join('') : empty('No interviews planned yet (співбесід ще не заплановано).');
 }
 function renderVerification() {
   const observability = state.observability || {};
@@ -93,18 +99,31 @@ function renderAll() {
   renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderReviewQueue(); renderNextSteps(); renderResumes(); renderSources(); renderVerification(); renderAgent();
 }
 async function loadDashboard() {
-  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', searchProfiles: '/api/search-profiles', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
+  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', searchProfiles: '/api/search-profiles', interviews: '/api/interviews', calendarSettings: '/api/calendar/settings', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
   const entries = await Promise.all(Object.entries(requests).map(async ([key, path]) => [key, await api(path)]));
   entries.forEach(([key, value]) => { state[key] = value; });
   setApiStatus(state.health?.status === 'ok'); renderAll();
 }
 async function loadDashboardSafe() {
-  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#search-profiles-list', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
+  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#search-profiles-list', '#interviews-list', '#calendar-rules', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
 }
 function showView(name) { $$('.view').forEach((view) => view.classList.toggle('active-view', view.id === `view-${name}`)); $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === name)); $('#page-title').textContent = languageText(name); }
 
 $$('.nav-item').forEach((button) => button.addEventListener('click', () => showView(button.dataset.view)));
 $('#language-select').addEventListener('change', (event) => { currentLanguage = event.target.value; localStorage.setItem('job-search-language', currentLanguage); applyLanguage(); setApiStatus(state.health?.status === 'ok'); });
+$('#search-profiles-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('.save-profile');
+  if (!button) return;
+  const card = button.closest('.filter-card');
+  const result = card.querySelector('.profile-save-result');
+  const csv = (selector) => card.querySelector(selector).value.split(',').map((item) => item.trim()).filter(Boolean);
+  result.textContent = 'Saving…';
+  try {
+    const current = state.searchProfiles.find((item) => String(item.id) === card.dataset.profileId);
+    await api(`/api/search-profiles/${card.dataset.profileId}`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...current, name: current.name, include_keywords: csv('.profile-include'), exclude_keywords: csv('.profile-exclude'), min_score: Number(card.querySelector('.profile-min-score').value), enabled: card.querySelector('.profile-enabled').checked}) });
+    result.textContent = 'Saved (збережено)'; await loadDashboardSafe();
+  } catch (error) { result.textContent = error.message; }
+});
 $('#refresh').addEventListener('click', loadDashboardSafe);
 $('#run-agent').addEventListener('click', async () => {
   const output = $('#agent-result');
@@ -134,6 +153,10 @@ $('#resume-generate-form').addEventListener('submit', async (event) => {
 $('#ingest-form').addEventListener('submit', async (event) => {
   event.preventDefault(); const form = new FormData(event.currentTarget); const output = $('#ingest-result'); output.classList.remove('hidden'); output.textContent = 'Importing…';
   try { const result = await api('/api/ingest/posting', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ source_url: form.get('source_url') || null, payload: form.get('payload') }) }); output.textContent = JSON.stringify(result, null, 2); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
+});
+$('#interview-form').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget); const output = $('#interview-result'); output.classList.remove('hidden'); output.textContent = 'Checking calendar rules…';
+  try { const result = await api('/api/interviews', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ application_id: Number(form.get('application_id')), title: form.get('title'), topic: form.get('topic'), starts_at: new Date(form.get('starts_at')).toISOString(), ends_at: new Date(form.get('ends_at')).toISOString() }) }); output.textContent = JSON.stringify(result, null, 2); event.currentTarget.reset(); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
 });
 applyLanguage();
 loadDashboardSafe();

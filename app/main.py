@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -11,9 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.calendar_planner import CalendarEvent, InterviewSlot, PlannerSettings, evaluate_slot
 from app.db import SessionLocal, get_db
 from app.models import (AgentRun, Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, Notification,
-                        RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting)
+                        RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting, Interview)
 from app.scoring import score_vacancy
 from app.autonomy import AgentOrchestrator
 from app.scheduler import autonomous_loop
@@ -28,7 +29,7 @@ from app.schemas import (
     ApplicationCreate, ApplicationRead, CompanyCreate, CompanyRead, PostingCreate, PostingRead,
     ApplicationStatusHistoryRead, ApplicationStatusUpdate, CandidateFactCreate, CandidateFactRead, IngestPostingRequest,
     IngestPostingResponse, JobSourceCreate, JobSourceRead, ResumeProfileCreate, ResumeProfileRead, ResumeVersionCreate,
-    ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, SearchProfileCreate, SearchProfileRead, VacancyCreate, VacancyRead,
+    InterviewCreate, InterviewRead, ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, SearchProfileCreate, SearchProfileRead, VacancyCreate, VacancyRead,
     LocalAnswerRequest,
 )
 
@@ -165,6 +166,51 @@ async def create_search_profile(payload: SearchProfileCreate, db: Session = Depe
 @app.get("/api/search-profiles", response_model=list[SearchProfileRead])
 async def list_search_profiles(db: Session = Depends(get_db)) -> list[SearchProfile]:
     return list(db.scalars(select(SearchProfile).order_by(SearchProfile.enabled.desc(), SearchProfile.name)))
+
+
+@app.patch("/api/search-profiles/{profile_id}", response_model=SearchProfileRead)
+async def update_search_profile(profile_id: int, payload: SearchProfileCreate, db: Session = Depends(get_db)) -> SearchProfile:
+    item = db.get(SearchProfile, profile_id)
+    if item is None:
+        raise HTTPException(404, "Search profile not found")
+    if payload.resume_profile_id is not None and db.get(ResumeProfile, payload.resume_profile_id) is None:
+        raise HTTPException(404, "Resume profile not found")
+    for key, value in payload.model_dump().items():
+        setattr(item, key, value)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@app.get("/api/calendar/settings")
+async def calendar_settings() -> dict[str, int]:
+    return {"minimum_preparation_hours": settings.interview_min_prep_hours, "same_topic_gap_minutes": settings.interview_same_topic_gap_minutes, "different_topic_gap_hours": settings.interview_different_topic_gap_hours}
+
+
+@app.get("/api/interviews", response_model=list[InterviewRead])
+async def list_interviews(db: Session = Depends(get_db)) -> list[Interview]:
+    return list(db.scalars(select(Interview).order_by(Interview.starts_at)))
+
+
+@app.post("/api/interviews", response_model=InterviewRead, status_code=201)
+async def create_interview(payload: InterviewCreate, db: Session = Depends(get_db)) -> Interview:
+    starts_at = payload.starts_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.starts_at.tzinfo else payload.starts_at
+    ends_at = payload.ends_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.ends_at.tzinfo else payload.ends_at
+    if ends_at <= starts_at:
+        raise HTTPException(422, "Interview must end after it starts")
+    if db.get(Application, payload.application_id) is None:
+        raise HTTPException(404, "Application not found")
+    existing = list(db.scalars(select(Interview).where(Interview.status != "cancelled")))
+    events = [CalendarEvent(item.starts_at, item.ends_at, item.title, item.topic, item.resume_profile_id) for item in existing]
+    slot = InterviewSlot(starts_at, ends_at, payload.title, payload.topic, payload.resume_profile_id)
+    decision = evaluate_slot(datetime.utcnow(), slot, events, PlannerSettings())
+    if not decision.can_book:
+        raise HTTPException(409, decision.reason)
+    item = Interview(**payload.model_dump(exclude={"starts_at", "ends_at"}), starts_at=starts_at, ends_at=ends_at, preparation_hours=settings.interview_min_prep_hours)
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 @app.post("/api/job-sources", response_model=JobSourceRead, status_code=201)

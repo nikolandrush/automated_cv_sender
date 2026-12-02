@@ -126,6 +126,23 @@ class SearchProfileRead(SearchProfileCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class InterviewCreate(BaseModel):
+    application_id: int
+    resume_profile_id: int | None = None
+    title: str = Field(min_length=1, max_length=500)
+    topic: str = Field(min_length=1, max_length=255)
+    starts_at: datetime
+    ends_at: datetime
+    status: str = "planned"
+
+
+class InterviewRead(InterviewCreate):
+    id: int
+    external_event_id: str | None = None
+    preparation_hours: int
+    model_config = ConfigDict(from_attributes=True)
+
+
 class JobSourceCreate(BaseModel):
     name: str
     base_url: str | None = None
