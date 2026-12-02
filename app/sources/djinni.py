@@ -13,6 +13,7 @@ from app.sources.base import ParsedPosting
 
 
 DJINNI_FEED_URL = "https://djinni.co/jobs/rss/"
+DJINNI_HOST = "djinni.co"
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -89,3 +90,66 @@ class DjinniAdapter:
 
     def parse(self, payload: str, source_url: str) -> ParsedPosting:
         return self.parse_many(payload, source_url)[0]
+
+
+class DjinniSubmissionError(RuntimeError):
+    """The platform did not provide a verifiable submission result."""
+
+
+@dataclass(frozen=True)
+class DjinniSubmissionResult:
+    status: str
+    confirmation_url: str
+    response_excerpt: str
+
+
+class DjinniSubmitAdapter:
+    """Submit one prepared application through an already authenticated session.
+
+    The caller owns authentication and must explicitly confirm the concrete
+    submission. Credentials and cookies are never persisted by this adapter.
+    """
+
+    platform = "djinni"
+
+    def __init__(self, timeout_seconds: float = 30.0) -> None:
+        self.timeout_seconds = timeout_seconds
+
+    def submit(
+        self,
+        job_url: str,
+        *,
+        csrf_token: str,
+        answers: dict[str, str],
+        message: str,
+        email: str,
+        name: str | None = None,
+        client: httpx.Client,
+        user_confirmed: bool = False,
+    ) -> DjinniSubmissionResult:
+        parsed = httpx.URL(job_url)
+        if parsed.scheme != "https" or parsed.host not in {DJINNI_HOST, f"www.{DJINNI_HOST}"}:
+            raise DjinniSubmissionError("Submission URL must be an HTTPS Djinni job URL")
+        if not user_confirmed:
+            raise DjinniSubmissionError("Concrete user confirmation is required before submitting an application")
+        if not csrf_token.strip() or not email.strip() or not answers:
+            raise DjinniSubmissionError("CSRF token, email, and required recruiter answers are needed")
+
+        data: dict[str, str] = {
+            "anon_apply": "false",
+            "csrfmiddlewaretoken": csrf_token,
+            "message": message,
+            "email": email,
+            "job_apply": "Надіслати відгук",
+        }
+        if name:
+            data["name"] = name
+        data.update(answers)
+        response = client.post(job_url, data=data, follow_redirects=True)
+        excerpt = " ".join(response.text.split())[:500]
+        if response.status_code >= 400:
+            raise DjinniSubmissionError(f"Djinni submission failed with HTTP {response.status_code}")
+        success_markers = ("відгук надіслано", "application sent", "thank you for applying")
+        if not any(marker in response.text.casefold() for marker in success_markers):
+            raise DjinniSubmissionError("Djinni response did not contain a verifiable submission confirmation")
+        return DjinniSubmissionResult(status="submitted", confirmation_url=str(response.url), response_excerpt=excerpt)

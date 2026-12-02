@@ -51,7 +51,7 @@
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
 | Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling защищён явным consent guard | Проверить Djinni ingestion на PostgreSQL и реализовать authenticated submit adapter |
-| Application submission | Draft/ready Application сохраняется; автоматическая отправка заблокирована без реального authenticated adapter; результат не фальсифицируется | Реализовать и проверить Djinni submit adapter с учётом CAPTCHA/MFA/legal consent границ |
+| Application submission | Draft/ready Application сохраняется; Djinni submit adapter подготовлен, но live-подача требует authenticated session и отдельного подтверждения конкретного отклика | Проверить один реальный тестовый отклик через пользовательскую Djinni-сессию; CAPTCHA/MFA/legal consent границы сохраняются |
 | Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
 | Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
 | Google Calendar | Есть `CalendarProvider` contract и planner rules | OAuth credentials и реальный Google Calendar provider не подключены |
