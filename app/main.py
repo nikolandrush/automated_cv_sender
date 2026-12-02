@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import SessionLocal, get_db
 from app.models import (AgentRun, Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, Notification,
-                        RoleProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting)
+                        RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting)
 from app.scoring import score_vacancy
 from app.autonomy import AgentOrchestrator
 from app.scheduler import autonomous_loop
@@ -28,7 +28,7 @@ from app.schemas import (
     ApplicationCreate, ApplicationRead, CompanyCreate, CompanyRead, PostingCreate, PostingRead,
     ApplicationStatusHistoryRead, ApplicationStatusUpdate, CandidateFactCreate, CandidateFactRead, IngestPostingRequest,
     IngestPostingResponse, JobSourceCreate, JobSourceRead, ResumeProfileCreate, ResumeProfileRead, ResumeVersionCreate,
-    ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, VacancyCreate, VacancyRead,
+    ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, SearchProfileCreate, SearchProfileRead, VacancyCreate, VacancyRead,
     LocalAnswerRequest,
 )
 
@@ -145,6 +145,26 @@ async def create_role_profile(payload: RoleProfileCreate, db: Session = Depends(
 @app.get("/api/role-profiles", response_model=list[RoleProfileRead])
 async def list_role_profiles(db: Session = Depends(get_db)) -> list[RoleProfile]:
     return list(db.scalars(select(RoleProfile).order_by(RoleProfile.priority, RoleProfile.canonical_title)))
+
+
+@app.post("/api/search-profiles", response_model=SearchProfileRead, status_code=201)
+async def create_search_profile(payload: SearchProfileCreate, db: Session = Depends(get_db)) -> SearchProfile:
+    if payload.resume_profile_id is not None and db.get(ResumeProfile, payload.resume_profile_id) is None:
+        raise HTTPException(404, "Resume profile not found")
+    item = SearchProfile(**payload.model_dump())
+    db.add(item)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Search profile already exists") from exc
+    db.refresh(item)
+    return item
+
+
+@app.get("/api/search-profiles", response_model=list[SearchProfileRead])
+async def list_search_profiles(db: Session = Depends(get_db)) -> list[SearchProfile]:
+    return list(db.scalars(select(SearchProfile).order_by(SearchProfile.enabled.desc(), SearchProfile.name)))
 
 
 @app.post("/api/job-sources", response_model=JobSourceRead, status_code=201)

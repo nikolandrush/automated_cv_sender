@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 import re
 
-from app.models import CandidateFact, ResumeProfile, RoleProfile, Vacancy
+from app.models import CandidateFact, ResumeProfile, RoleProfile, SearchProfile, Vacancy
 from app.normalization import normalize_text
 
 
@@ -50,4 +50,23 @@ def score_vacancy(vacancy: Vacancy, role_profiles: list[RoleProfile], resume_pro
     eligible = bool(matched_profiles) and not missing_required and score >= 55
     rationale = "eligible: confirmed evidence covers the required terms and a RoleProfile" if eligible else "not eligible for autonomous submission: missing required evidence or professional direction match"
     return VacancyScore(score, eligible, matched, missing_required, missing, matched_profiles, [fact.id for fact in confirmed_facts if _terms(fact.fact) & set(matched)], rationale)
+
+
+def matches_search_profile(vacancy: Vacancy, profile: SearchProfile) -> bool:
+    """Apply explicit user filters before an application can be prepared."""
+    text = normalize_text(f"{vacancy.role_title} {vacancy.description or ''}")
+    include = [normalize_text(item) for item in (profile.include_keywords or []) if normalize_text(item)]
+    exclude = [normalize_text(item) for item in (profile.exclude_keywords or []) if normalize_text(item)]
+    locations = [normalize_text(item) for item in (profile.location_keywords or []) if normalize_text(item)]
+    formats = [normalize_text(item) for item in (profile.work_formats or []) if normalize_text(item)]
+    if include and not any(item in text for item in include):
+        return False
+    if exclude and any(item in text for item in exclude):
+        return False
+    if locations and not any(item in text for item in locations):
+        return False
+    vacancy_format = normalize_text(vacancy.work_format or "")
+    if formats and vacancy_format and not any(item in vacancy_format for item in formats):
+        return False
+    return True
 

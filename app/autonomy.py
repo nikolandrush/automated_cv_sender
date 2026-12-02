@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.ingestion import PostingIdentityConflict, ingest_posting
-from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile
+from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile
 from app.resume_generator import AdaptedResumeProvider
-from app.scoring import score_vacancy
+from app.scoring import matches_search_profile, score_vacancy
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
 
@@ -66,8 +66,12 @@ class AgentOrchestrator:
             return False
         profiles = list(self.db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived").order_by(ResumeProfile.id)))
         roles = list(self.db.scalars(select(RoleProfile).where(RoleProfile.enabled.is_(True))))
+        search_profiles = list(self.db.scalars(select(SearchProfile).where(SearchProfile.enabled.is_(True))))
         facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
         score = score_vacancy(vacancy, roles, profiles, facts)
+        matching_search = [item for item in search_profiles if matches_search_profile(vacancy, item) and score.score >= item.min_score]
+        if search_profiles and not matching_search:
+            return False
         if not score.eligible:
             platform = next((item.platform for item in vacancy.postings if item.platform), "source")
             self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")

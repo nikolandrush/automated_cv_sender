@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], verification: null, observability: null, agent: null, notifications: [] };
+const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], verification: null, observability: null, agent: null, notifications: [] };
 const languageLabels = {
   en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle' },
   uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл' },
@@ -73,6 +73,7 @@ function renderResumes() {
 }
 function renderSources() {
   $('#sources-list').innerHTML = state.sources.length ? state.sources.map((source) => `<article class="card"><h3>${escapeHtml(source.name)}</h3><p>${escapeHtml(source.base_url || 'URL not configured')}</p><p><span class="tag">${source.enabled ? 'enabled' : 'disabled'}</span> · ${escapeHtml(source.collection_method)}</p><p>Priority ${escapeHtml(source.priority)}</p></article>`).join('') : empty('No job sources configured.');
+  $('#search-profiles-list').innerHTML = state.searchProfiles.length ? state.searchProfiles.map((profile) => `<article class="card filter-card"><h3>${escapeHtml(profile.name)}</h3><p><span class="tag">${profile.enabled ? 'enabled (увімкнено)' : 'disabled (вимкнено)'}</span> · min score ${escapeHtml(profile.min_score)}</p><p><strong>Include (шукати):</strong> ${escapeHtml((profile.include_keywords || []).join(', '))}</p><p><strong>Exclude (не брати):</strong> ${escapeHtml((profile.exclude_keywords || []).join(', '))}</p><p><strong>Location (локація):</strong> ${escapeHtml((profile.location_keywords || []).join(', ') || 'any')}</p></article>`).join('') : empty('No search profiles configured.');
 }
 function renderVerification() {
   const observability = state.observability || {};
@@ -92,13 +93,13 @@ function renderAll() {
   renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderReviewQueue(); renderNextSteps(); renderResumes(); renderSources(); renderVerification(); renderAgent();
 }
 async function loadDashboard() {
-  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
+  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', searchProfiles: '/api/search-profiles', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
   const entries = await Promise.all(Object.entries(requests).map(async ([key, path]) => [key, await api(path)]));
   entries.forEach(([key, value]) => { state[key] = value; });
   setApiStatus(state.health?.status === 'ok'); renderAll();
 }
 async function loadDashboardSafe() {
-  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
+  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#search-profiles-list', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
 }
 function showView(name) { $$('.view').forEach((view) => view.classList.toggle('active-view', view.id === `view-${name}`)); $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === name)); $('#page-title').textContent = languageText(name); }
 

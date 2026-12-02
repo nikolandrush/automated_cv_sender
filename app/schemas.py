@@ -110,6 +110,22 @@ class RoleProfileRead(RoleProfileCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+class SearchProfileCreate(BaseModel):
+    name: str
+    include_keywords: list[str] = Field(default_factory=list)
+    exclude_keywords: list[str] = Field(default_factory=list)
+    location_keywords: list[str] = Field(default_factory=list)
+    work_formats: list[str] = Field(default_factory=list)
+    min_score: int = Field(default=55, ge=0, le=100)
+    enabled: bool = True
+    resume_profile_id: int | None = None
+
+
+class SearchProfileRead(SearchProfileCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True)
+
+
 class JobSourceCreate(BaseModel):
     name: str
     base_url: str | None = None

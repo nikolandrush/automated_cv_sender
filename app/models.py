@@ -119,6 +119,20 @@ class RoleProfile(Base):
     associated_resume_profile_id: Mapped[int | None] = mapped_column(ForeignKey("resume_profiles.id"))
 
 
+class SearchProfile(Base):
+    __tablename__ = "search_profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    include_keywords: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    exclude_keywords: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    location_keywords: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    work_formats: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    min_score: Mapped[int] = mapped_column(default=55, nullable=False)
+    enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    resume_profile_id: Mapped[int | None] = mapped_column(ForeignKey("resume_profiles.id"))
+
+
 class JobSource(Base):
     __tablename__ = "job_sources"
 

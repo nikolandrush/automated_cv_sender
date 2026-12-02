@@ -47,6 +47,7 @@
 | Background Scheduler | Реализован опциональный asyncio scheduler с интервалом 45 минут по умолчанию | Включить после проверки production deployment |
 | Agent Orchestrator | Реализован persisted `AgentRun`, ручной запуск `POST /api/agent/run`, DOU RSS ingestion, scoring и подготовка одной Application с evidence-based CV | Добавить реальный authenticated submit channel |
 | Vacancy scoring | Реализован evidence-based score endpoint `GET /api/vacancies/{id}/score` с RoleProfile, confirmed facts и CV terms | Настроить пользовательские веса/порог после runtime-валидации |
+| Search profiles | Реализованы сохраняемые профили поиска с include/exclude keywords, локацией, форматом работы, min score и привязкой к CV | Настроить пользовательские веса и дополнительные query-параметры Djinni после накопления истории |
 | Persistent State | Реализованы миграция `0006`, `AgentRun`, `Notification` | Добавить состояния ответа рекрутера и resume последнего шага workflow |
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |

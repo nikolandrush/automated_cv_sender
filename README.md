@@ -20,6 +20,7 @@ PostgreSQL is the only supported database. SQLite is not used as a fallback, dev
 - Resume profiles, versions, candidate facts with evidence status, and gap analysis.
 - Configurable interview planning rules: preparation time, same-topic spacing, different-topic spacing, and calendar conflict detection.
 - Optional autonomous agent cycle with persisted runs, action policy, and a PostgreSQL notification queue (`/api/agent/status`, `/api/agent/run`).
+- Configurable search profiles with include/exclude terms, location filters, minimum score, and CV-profile linkage (`/api/search-profiles`).
 - Provider contracts for future job-board and Google Calendar integrations.
 
 ## Stack

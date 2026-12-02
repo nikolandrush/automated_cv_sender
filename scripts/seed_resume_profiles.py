@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import JobSource, ResumeProfile, RoleProfile
+from app.models import JobSource, ResumeProfile, RoleProfile, SearchProfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +48,14 @@ JOB_SOURCES = [
     ("Work.ua", "https://www.work.ua", 2),
 ]
 
+SEARCH_PROFILES = [
+    ("Applied AI / GenAI", ["ai engineer", "applied ai", "generative ai", "genai", "llm", "nlp"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "ai-engineer"),
+    ("RAG / AI Search", ["rag", "retrieval", "ai search", "semantic search", "vector search", "embeddings"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "rag-ai-data-engineer"),
+    ("AI Platform / Inference", ["ai platform", "inference", "llm infrastructure", "ml platform", "model serving", "mlops"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "ai-platform-inference"),
+    ("Machine Learning Engineer", ["machine learning", "ml engineer", "ai/ml", "pytorch", "tensorflow", "scikit-learn"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "ml-engineer"),
+    ("AI Data Engineer", ["ai data", "data engineer", "data platform", "data pipeline", "airflow", "python sql"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "rag-ai-data-engineer"),
+]
+
 
 def main() -> None:
     with SessionLocal.begin() as db:
@@ -72,7 +80,16 @@ def main() -> None:
                 collection_method = "rss" if name == "DOU" else "manual"
                 source_url = "https://jobs.dou.ua/vacancies/feeds/" if name == "DOU" else base_url
                 db.add(JobSource(name=name, base_url=source_url, priority=priority, collection_method=collection_method, enabled=True))
-    print(f"Loaded {len(PROFILES)} resume profiles, {len(ROLE_PROFILES)} role profiles, and {len(JOB_SOURCES)} job sources")
+        resume_ids = {profile.slug: profile.id for profile in db.scalars(select(ResumeProfile))}
+        for name, include, exclude, locations, formats, min_score, resume_slug in SEARCH_PROFILES:
+            profile = db.scalar(select(SearchProfile).where(SearchProfile.name == name))
+            values = {"include_keywords": include, "exclude_keywords": exclude, "location_keywords": locations, "work_formats": formats, "min_score": min_score, "enabled": True, "resume_profile_id": resume_ids.get(resume_slug)}
+            if profile is None:
+                db.add(SearchProfile(name=name, **values))
+            else:
+                for key, value in values.items():
+                    setattr(profile, key, value)
+    print(f"Loaded {len(PROFILES)} resume profiles, {len(ROLE_PROFILES)} role profiles, {len(SEARCH_PROFILES)} search profiles, and {len(JOB_SOURCES)} job sources")
 
 
 if __name__ == "__main__":
