@@ -11,6 +11,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.cover_letter import build_cover_letter
 from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile
 from app.resume_generator import AdaptedResumeProvider
@@ -92,7 +93,8 @@ class AgentOrchestrator:
         self.db.add(version)
         self.db.flush()
         platform = posting.platform.casefold()
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status="ready_for_submission", notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated {platform} flow.")
+        letter = build_cover_letter(vacancy, profile, facts)
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status="ready_for_submission", cover_letter=letter, notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.flush()
         self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} has no connected submission API/session, so the agent did not claim successful submission.")

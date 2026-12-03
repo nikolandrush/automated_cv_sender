@@ -87,6 +87,7 @@ class Application(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
     submission_reference: Mapped[str | None] = mapped_column(String(500))
     submission_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    cover_letter: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

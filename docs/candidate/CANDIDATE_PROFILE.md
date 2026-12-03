@@ -67,7 +67,7 @@ The current documents contain conflicting CV timelines and employer mappings. Us
 
 ## Education and languages
 
-- Faculty of Computer Science, Department of Artificial Intelligence Systems. **DOCUMENT VERIFIED; institution and degree details not specified**.
+- Kharkiv National University of Radio Electronics, Faculty of Computer Science, Department of Artificial Intelligence Systems. **USER CONFIRMED; degree and graduation year still require confirmation**.
 - English: Professional Working Proficiency. Ukrainian: Native. Russian: Native. **DOCUMENT VERIFIED**.
 
 ## Metrics and achievements
@@ -76,9 +76,9 @@ No reliable quantified business metrics were found in the inspected sources. Do 
 
 ## Gaps requiring confirmation
 
-1. Canonical name and preferred CV contact details.
+1. Canonical name and preferred CV contact details. **CV contact block confirmed: nikolandrush@gmail.com, +380 99 500 9719, Telegram and LinkedIn links.**
 2. Exact employment chronology and employer/project mapping.
-3. Degree, institution, and graduation year.
+3. Degree and graduation year; institution and faculty are now confirmed.
 4. Whether current ExpoPlatform role is still active.
 5. Production ownership, team leadership, deployment, cloud, Kubernetes, Spark, and MLOps claims.
 6. Quantified outcomes for major projects.

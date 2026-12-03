@@ -1,13 +1,15 @@
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], interviews: [], calendarSettings: null, verification: null, observability: null, agent: null, notifications: [] };
+const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], benchmarks: null, interviews: [], calendarSettings: null, calendarStatus: null, verification: null, observability: null, agent: null, notifications: [] };
 const languageLabels = {
-  en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle' },
-  uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл' },
-  ru: { overview: 'Обзор', vacancies: 'Вакансии', applications: 'Отклики', resumes: 'Резюме', sources: 'Источники', interviews: 'Собеседования', workspace: 'ЛИЧНОЕ ПРОСТРАНСТВО', checking: 'Проверка подключения к backend…', connected: 'Подключено к API приложения', unavailable: 'Backend недоступен', online: 'API работает', offline: 'API недоступен', refresh: 'Обновить', run: 'Запустить цикл' },
+  en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', benchmarks: 'Benchmarks', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle' },
+  uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', benchmarks: 'Бенчмарки', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл' },
+  ru: { overview: 'Обзор', vacancies: 'Вакансии', applications: 'Отклики', resumes: 'Резюме', sources: 'Источники', benchmarks: 'Бенчмарки', interviews: 'Собеседования', workspace: 'ЛИЧНОЕ ПРОСТРАНСТВО', checking: 'Проверка подключения к backend…', connected: 'Подключено к API приложения', unavailable: 'Backend недоступен', online: 'API работает', offline: 'API недоступен', refresh: 'Обновить', run: 'Запустить цикл' },
 };
 let currentLanguage = localStorage.getItem('job-search-language') || 'uk';
+let authenticated = false;
+let authEpoch = 0;
 function languageText(key) { return languageLabels[currentLanguage]?.[key] || languageLabels.uk[key]; }
 function applyLanguage() {
   document.documentElement.lang = currentLanguage;
@@ -15,7 +17,7 @@ function applyLanguage() {
   $('#workspace-label').textContent = languageText('workspace');
   $('#refresh').textContent = languageText('refresh');
   $('#run-agent').textContent = languageText('run');
-  const labels = { overview: 'overview', vacancies: 'vacancies', applications: 'applications', resumes: 'resumes', sources: 'sources', interviews: 'interviews' };
+  const labels = { overview: 'overview', vacancies: 'vacancies', applications: 'applications', resumes: 'resumes', sources: 'sources', benchmarks: 'benchmarks', interviews: 'interviews' };
   $$('.nav-item').forEach((button) => { const key = labels[button.dataset.view]; button.textContent = languageText(key); });
   const active = $('.nav-item.active')?.dataset.view || 'overview';
   $('#page-title').textContent = languageText(active);
@@ -23,7 +25,11 @@ function applyLanguage() {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
+  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options });
+  if (response.status === 401) {
+    showAuthScreen();
+    throw new Error('401: Authentication required');
+  }
   if (!response.ok) {
     let detail = await response.text();
     try { detail = JSON.parse(detail).detail || detail; } catch (_) { /* plain text */ }
@@ -31,6 +37,7 @@ async function api(path, options = {}) {
   }
   return response.status === 204 ? null : response.json();
 }
+
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -49,10 +56,15 @@ function renderVacancyTable(items, target) {
   $(target).innerHTML = items.length ? `<table><thead><tr><th>Role</th><th>Company</th><th>Sources</th><th>Review</th><th>Application</th></tr></thead><tbody>${items.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); const postings = state.postings.filter((item) => item.vacancy_id === vacancy.id); const application = state.applications.find((item) => item.vacancy_id === vacancy.id); return `<tr><td><strong>${escapeHtml(vacancy.role_title)}</strong><small class="table-sub">#${escapeHtml(vacancy.id)}</small></td><td>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}</td><td>${postings.length ? postings.map((item) => `<span class="tag tag-source">${escapeHtml(item.platform)}</span>`).join(' ') : '—'}</td><td><span class="tag">${escapeHtml(postings.some((item) => item.status === 'pending_review') ? 'pending review' : 'tracked')}</span></td><td>${application ? `<span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span>` : 'Not prepared'}</td></tr>`; }).join('')}</tbody></table>` : empty('No vacancies yet.');
 }
 function renderVacancyCards() {
-  $('#vacancies-list').innerHTML = state.vacancies.length ? state.vacancies.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); const posting = state.postings.find((item) => item.vacancy_id === vacancy.id); const role = posting?.posting_url ? `<a class="vacancy-link" href="${escapeHtml(posting.posting_url)}" target="_blank" rel="noreferrer">${escapeHtml(vacancy.role_title)} ↗</a>` : escapeHtml(vacancy.role_title); return `<article class="card"><h3>${role}</h3><p>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}${posting?.platform ? ` · ${escapeHtml(posting.platform)}` : ''}</p><p><span class="tag">${escapeHtml(vacancy.status)}</span> · vacancy #${escapeHtml(vacancy.id)}</p><p>${escapeHtml(vacancy.location || vacancy.work_format || 'Location not specified')}</p><p class="muted">${posting?.posting_url ? 'Open original posting (відкрити оригінал)' : 'No source link (немає посилання)'}</p></article>`; }).join('') : empty('No vacancies yet. Create one or import a posting.');
+  $('#vacancies-list').innerHTML = state.vacancies.length ? state.vacancies.map((vacancy) => { const company = state.companies.find((item) => item.id === vacancy.company_id); const posting = state.postings.find((item) => item.vacancy_id === vacancy.id); const role = posting?.posting_url ? `<a class="vacancy-link" href="${escapeHtml(posting.posting_url)}" target="_blank" rel="noreferrer">${escapeHtml(vacancy.role_title)} ↗</a>` : escapeHtml(vacancy.role_title); return `<article class="card"><h3>${role}</h3><p>${escapeHtml(company?.name || `Company #${vacancy.company_id}`)}${posting?.platform ? ` · ${escapeHtml(posting.platform)}` : ''}</p><p><span class="tag">${escapeHtml(vacancy.status)}</span> · vacancy #${escapeHtml(vacancy.id)}</p><p>${escapeHtml(vacancy.location || vacancy.work_format || 'Location not specified')}</p><p class="muted">${posting?.posting_url ? 'Open original posting (відкрити оригінал)' : 'No source link (немає посилання)'}</p><button type="button" data-matching-review="${escapeHtml(vacancy.id)}">Review five-CV ranking (переглянути рейтинг CV)</button></article>`; }).join('') : empty('No vacancies yet. Create one or import a posting.');
+}
+function renderMatchingReview(result) {
+  const rows = result.ranking || [];
+  const table = rows.length ? `<table><thead><tr><th>CV</th><th>Status</th><th>Total</th><th>Semantic</th><th>Technical</th><th>Facts</th><th>Role</th><th>Evidence</th></tr></thead><tbody>${rows.map((row) => { const evidence = (row.explanation?.matched_terms || []).slice(0, 6).join(', ') || 'none'; return `<tr><td><strong>${escapeHtml(row.resume_profile_name || `CV #${row.resume_profile_id}`)}</strong></td><td><span class="tag ${row.status === 'ELIGIBLE' ? 'status-ready_for_submission' : 'status-rejected'}">${escapeHtml(row.status)}</span></td><td>${(Number(row.score) * 100).toFixed(1)}</td><td>${(Number(row.components?.semantic_similarity || 0) * 100).toFixed(1)}</td><td>${(Number(row.components?.technical_matching || 0) * 100).toFixed(1)}</td><td>${(Number(row.components?.candidate_facts_evidence || 0) * 100).toFixed(1)}</td><td>${(Number(row.components?.role_profile_compatibility || 0) * 100).toFixed(1)}</td><td>${escapeHtml(evidence)}</td></tr>`; }).join('')}</tbody></table>` : empty(result.reason || 'No ranking available.');
+  $('#matching-review-output').innerHTML = `<h3>${escapeHtml(result.vacancy_title || `Vacancy #${result.vacancy_id || ''}`)}</h3><p><span class="tag ${result.status === 'MATCHED' ? 'status-submitted' : 'status-rejected'}">${escapeHtml(result.status)}</span> · top score ${result.top_score == null ? '—' : (Number(result.top_score) * 100).toFixed(1)} · margin ${result.margin == null ? '—' : (Number(result.margin) * 100).toFixed(1)}</p><p class="muted">${escapeHtml(result.reason || 'Top CV passed the confidence threshold.')} All five CVs are ranked independently; hard constraints are not compensated by semantic score.</p>${table}`;
 }
 function renderApplications() {
-  const render = (application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); const posting = state.postings.find((item) => item.id === application.posting_id); return `<article class="card application-card"><div class="card-kicker">APPLICATION #${escapeHtml(application.id)}</div><h3>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</h3><p><span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span> · ${escapeHtml(application.submission_platform || posting?.platform || 'Platform not specified')}</p><p class="muted">${posting?.posting_url ? `<a href="${escapeHtml(posting.posting_url)}" target="_blank" rel="noreferrer">Open vacancy</a>` : 'No source posting URL'}</p><p>${application.submission_reference ? `Confirmed reference: <code>${escapeHtml(application.submission_reference)}</code>` : 'No external submission confirmation yet.'}</p><p>${escapeHtml(application.notes || 'No notes')}</p></article>`; };
+  const render = (application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); const posting = state.postings.find((item) => item.id === application.posting_id); return `<article class="card application-card"><div class="card-kicker">APPLICATION #${escapeHtml(application.id)}</div><h3>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</h3><p><span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span> · ${escapeHtml(application.submission_platform || posting?.platform || 'Platform not specified')}</p><p class="muted">${posting?.posting_url ? `<a href="${escapeHtml(posting.posting_url)}" target="_blank" rel="noreferrer">Open vacancy</a>` : 'No source posting URL'}</p><p>${application.submission_reference ? `Confirmed reference: <code>${escapeHtml(application.submission_reference)}</code>` : 'No external submission confirmation yet.'}</p>${application.cover_letter ? `<details><summary>Cover letter (супровідний лист)</summary><p class="cover-letter">${escapeHtml(application.cover_letter)}</p></details>` : ''}<p>${escapeHtml(application.notes || 'No notes')}</p></article>`; };
   $('#applications-list').innerHTML = state.applications.length ? state.applications.map(render).join('') : empty('No applications recorded yet.');
   $('#applications-preview').innerHTML = state.applications.length ? state.applications.slice(0, 5).map((application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); return `<div class="list-item"><strong>${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</strong><small><span class="tag status-${escapeHtml(application.status)}">${escapeHtml(application.status)}</span> · ${escapeHtml(application.submission_platform || 'platform unknown')}${application.submission_reference ? ` · confirmed` : ''}</small></div>`; }).join('') : empty('No applications recorded yet.');
 }
@@ -75,11 +87,28 @@ function renderSources() {
   $('#sources-list').innerHTML = state.sources.length ? state.sources.map((source) => `<article class="card"><h3>${escapeHtml(source.name)}</h3><p>${escapeHtml(source.base_url || 'URL not configured')}</p><p><span class="tag">${source.enabled ? 'enabled' : 'disabled'}</span> · ${escapeHtml(source.collection_method)}</p><p>Priority ${escapeHtml(source.priority)}</p></article>`).join('') : empty('No job sources configured.');
   $('#search-profiles-list').innerHTML = state.searchProfiles.length ? state.searchProfiles.map((profile) => `<article class="card filter-card" data-profile-id="${escapeHtml(profile.id)}"><h3>${escapeHtml(profile.name)}</h3><label>Min score (мінімальний score)<input class="profile-min-score" type="number" min="0" max="100" value="${escapeHtml(profile.min_score)}" /></label><label>Include keywords (шукати, через кому)<textarea class="profile-include" rows="2">${escapeHtml((profile.include_keywords || []).join(', '))}</textarea></label><label>Exclude keywords (виключити, через кому)<textarea class="profile-exclude" rows="2">${escapeHtml((profile.exclude_keywords || []).join(', '))}</textarea></label><label class="checkbox-label"><input class="profile-enabled" type="checkbox" ${profile.enabled ? 'checked' : ''} /> Enabled (увімкнено)</label><button class="save-profile" type="button">Save filters (Зберегти фільтри)</button><p class="profile-save-result muted"></p></article>`).join('') : empty('No search profiles configured.');
 }
+function renderBenchmark() {
+  const benchmark = state.benchmarks;
+  if (!benchmark || benchmark.status !== 'AVAILABLE') {
+    $('#benchmark-current').textContent = 'Unavailable (недоступен)';
+    $('#benchmark-summary').innerHTML = empty(benchmark?.reason || 'Benchmark report is not available.');
+    $('#benchmark-table').innerHTML = empty('No benchmark results yet.');
+    $('#benchmark-note').textContent = '';
+    return;
+  }
+  $('#benchmark-current').textContent = `Current: ${benchmark.current_model} (${benchmark.current_model_version})`;
+  $('#benchmark-current').className = 'status-pill ok';
+  $('#benchmark-summary').innerHTML = [metric('VACANCIES', benchmark.evaluated_vacancies), metric('CV PROFILES', benchmark.evaluated_cv_count), metric('CURRENT MODEL', benchmark.current_model), metric('DIMENSIONS', benchmark.current_dimension), metric('LABELS', 'Provisional', 'human validation required')].join('');
+  $('#benchmark-table').innerHTML = `<table><thead><tr><th>Model (модель)</th><th>Dimensions</th><th>Recall@1</th><th>Recall@3</th><th>MRR</th><th>Latency</th></tr></thead><tbody>${benchmark.models.map((model) => `<tr class="${model.name === benchmark.current_model ? 'benchmark-current-row' : ''}"><td><strong>${escapeHtml(model.name)}</strong>${model.name === benchmark.current_model ? '<small class="table-sub">temporary working model (тимчасова робоча модель)</small>' : ''}</td><td>${escapeHtml(model.dimensions)}</td><td>${escapeHtml(model.recall_at_1.toFixed(3))}</td><td>${escapeHtml(model.recall_at_3.toFixed(3))}</td><td>${escapeHtml(model.mrr.toFixed(3))}</td><td>${escapeHtml(model.batch_embedding_seconds.toFixed(2))} s</td></tr>`).join('')}</tbody></table>`;
+  $('#benchmark-note').textContent = `${benchmark.gold_labels_status}. ${benchmark.decision_rule}`;
+}
 function renderCalendar() {
   const settings = state.calendarSettings || { minimum_preparation_hours: 10, same_topic_gap_minutes: 10, different_topic_gap_hours: 5 };
+  const calendar = state.calendarStatus || {};
+  $('#calendar-connection').innerHTML = calendar.authorized ? '<span class="tag status-submitted">Google Calendar connected (підключено)</span>' : `<span class="tag">Google Calendar not connected (не підключено)</span> <button id="connect-calendar" type="button">Connect Google Calendar (підключити)</button>`;
   $('#calendar-rules').innerHTML = `<div class="rule"><strong>${escapeHtml(settings.minimum_preparation_hours)}h</strong><span>minimum preparation (мінімальна підготовка)</span></div><div class="rule"><strong>${escapeHtml(settings.same_topic_gap_minutes)}m</strong><span>same topic gap (інтервал тієї ж теми)</span></div><div class="rule"><strong>${escapeHtml(settings.different_topic_gap_hours)}h</strong><span>different topic gap (інтервал іншого напряму)</span></div>`;
   $('#interview-application-select').innerHTML = state.applications.length ? '<option value="">Choose application (оберіть відгук)</option>' + state.applications.map((application) => { const vacancy = state.vacancies.find((item) => item.id === application.vacancy_id); return `<option value="${escapeHtml(application.id)}">#${escapeHtml(application.id)} · ${escapeHtml(vacancy?.role_title || `Vacancy #${application.vacancy_id}`)}</option>`; }).join('') : '<option value="">No applications yet (відгуків ще немає)</option>';
-  $('#interviews-list').innerHTML = state.interviews.length ? state.interviews.map((item) => `<article class="card"><h3>${escapeHtml(item.title)}</h3><p><span class="tag">${escapeHtml(item.status)}</span> · ${escapeHtml(item.topic)}</p><p>${new Date(item.starts_at).toLocaleString()} — ${new Date(item.ends_at).toLocaleTimeString()}</p><p class="muted">Application #${escapeHtml(item.application_id)} · preparation ${escapeHtml(item.preparation_hours)}h</p></article>`).join('') : empty('No interviews planned yet (співбесід ще не заплановано).');
+  $('#interviews-list').innerHTML = state.interviews.length ? state.interviews.map((item) => `<article class="card"><h3>${escapeHtml(item.title)}</h3><p><span class="tag">${escapeHtml(item.status)}</span> · ${escapeHtml(item.topic)}</p><p>${new Date(item.starts_at).toLocaleString()} — ${new Date(item.ends_at).toLocaleTimeString()}</p><p class="muted">Application #${escapeHtml(item.application_id)} · preparation ${escapeHtml(item.preparation_hours)}h</p>${item.external_event_id ? '<p><span class="tag status-submitted">Added to Google Calendar (додано)</span></p>' : (calendar.authorized ? `<button type="button" data-calendar-interview="${escapeHtml(item.id)}">Add to Google Calendar (додати)</button>` : '')}</article>`).join('') : empty('No interviews planned yet (співбесід ще не заплановано).');
 }
 function renderVerification() {
   const observability = state.observability || {};
@@ -96,16 +125,67 @@ function renderAll() {
   const submitted = state.applications.filter((item) => item.status === 'submitted').length;
   const reviewed = state.vacancies.length;
   $('#metrics').innerHTML = [metric('COMPANIES', state.companies.length), metric('VACANCIES REVIEWED', reviewed, 'tracked in the system'), metric('APPLICATIONS', state.applications.length), metric('CONFIRMED SENT', submitted), metric('RESUME PROFILES', state.resumes.length)].join('');
-  renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderReviewQueue(); renderNextSteps(); renderResumes(); renderSources(); renderVerification(); renderAgent();
+  renderVacancyTable(state.vacancies.slice(0, 10), '#vacancies-preview'); renderVacancyCards(); renderApplications(); renderReviewQueue(); renderNextSteps(); renderResumes(); renderSources(); renderBenchmark(); renderVerification(); renderAgent();
 }
 async function loadDashboard() {
-  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', searchProfiles: '/api/search-profiles', interviews: '/api/interviews', calendarSettings: '/api/calendar/settings', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
+  const requests = { health: '/api/health', companies: '/api/companies', vacancies: '/api/vacancies', postings: '/api/postings', applications: '/api/applications', resumes: '/api/resume-profiles', sources: '/api/job-sources', searchProfiles: '/api/search-profiles', benchmarks: '/api/embedding-benchmark', interviews: '/api/interviews', calendarSettings: '/api/calendar/settings', calendarStatus: '/api/calendar/status', verification: '/api/verification/status', observability: '/api/observability/status', agent: '/api/agent/status', notifications: '/api/notifications' };
   const entries = await Promise.all(Object.entries(requests).map(async ([key, path]) => [key, await api(path)]));
   entries.forEach(([key, value]) => { state[key] = value; });
   setApiStatus(state.health?.status === 'ok'); renderAll();
 }
 async function loadDashboardSafe() {
-  try { await loadDashboard(); } catch (error) { setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#search-profiles-list', '#interviews-list', '#calendar-rules', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
+  try { await loadDashboard(); } catch (error) { if (`${error.message}`.startsWith('401')) return; setApiStatus(false, error.message); const message = `API unavailable: ${error.message}`; ['#vacancies-preview', '#vacancies-list', '#applications-list', '#applications-preview', '#review-preview', '#next-steps', '#resumes-list', '#sources-list', '#search-profiles-list', '#benchmark-summary', '#benchmark-table', '#interviews-list', '#calendar-rules', '#verification', '#agent-notifications'].forEach((selector) => { if ($(selector)) $(selector).innerHTML = empty(message); }); console.error(error); }
+}
+function showAuthScreen(message = '') {
+  authenticated = false; authEpoch += 1;
+  $('#auth-screen').classList.remove('hidden');
+  $('#logout').classList.add('hidden');
+  $('#auth-error').textContent = message;
+}
+
+function showDashboard() {
+  authenticated = true; authEpoch += 1;
+  $('#auth-screen').classList.add('hidden');
+  $('#logout').classList.remove('hidden');
+}
+
+async function submitLogin(event) {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const error = $('#auth-error');
+  error.textContent = 'Signing in…';
+  try {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: form.get('username'), password: form.get('password') }),
+    });
+    if (!response.ok) {
+      let detail = await response.text();
+      try { detail = JSON.parse(detail).detail || detail; } catch (_) { /* plain text */ }
+      error.textContent = detail || 'Sign in failed';
+      return;
+    }
+    formElement.reset();
+    showDashboard();
+    await loadDashboardSafe();
+  } catch (failure) {
+    error.textContent = `Sign in failed: ${failure.message}`;
+  }
+}
+
+async function initAuth() {
+  try {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) { showAuthScreen(response.status === 503 ? 'Authentication is not configured on the server.' : ''); return; }
+    showDashboard();
+    await loadDashboardSafe();
+  } catch (_) {
+    showAuthScreen('Backend is unreachable.');
+  }
 }
 function showView(name) { $$('.view').forEach((view) => view.classList.toggle('active-view', view.id === `view-${name}`)); $$('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === name)); $('#page-title').textContent = languageText(name); }
 
@@ -134,8 +214,8 @@ $$('[data-modal]').forEach((button) => button.addEventListener('click', () => $(
 $$('[data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
 
 $('#vacancy-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget); const result = $('#vacancy-result'); result.textContent = 'Creating vacancy…';
-  try { const vacancy = await api('/api/vacancies', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ company_id: Number(form.get('company_id')), role_title: form.get('role_title'), description: form.get('description') || null }) }); result.textContent = `Created vacancy #${vacancy.id}`; event.currentTarget.reset(); await loadDashboardSafe(); setTimeout(() => $('#vacancy-modal').close(), 500); } catch (error) { result.textContent = error.message; }
+  event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); const result = $('#vacancy-result'); result.textContent = 'Creating vacancy…';
+  try { const vacancy = await api('/api/vacancies', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ company_id: Number(form.get('company_id')), role_title: form.get('role_title'), description: form.get('description') || null }) }); result.textContent = `Created vacancy #${vacancy.id}`; formElement.reset(); await loadDashboardSafe(); setTimeout(() => $('#vacancy-modal').close(), 500); } catch (error) { result.textContent = error.message; }
 });
 $('#resume-generate-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -155,8 +235,23 @@ $('#ingest-form').addEventListener('submit', async (event) => {
   try { const result = await api('/api/ingest/posting', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ source_url: form.get('source_url') || null, payload: form.get('payload') }) }); output.textContent = JSON.stringify(result, null, 2); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
 });
 $('#interview-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget); const output = $('#interview-result'); output.classList.remove('hidden'); output.textContent = 'Checking calendar rules…';
-  try { const result = await api('/api/interviews', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ application_id: Number(form.get('application_id')), title: form.get('title'), topic: form.get('topic'), starts_at: new Date(form.get('starts_at')).toISOString(), ends_at: new Date(form.get('ends_at')).toISOString() }) }); output.textContent = JSON.stringify(result, null, 2); event.currentTarget.reset(); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
+  event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); const output = $('#interview-result'); output.classList.remove('hidden'); output.textContent = 'Checking calendar rules…';
+  try { const result = await api('/api/interviews', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ application_id: Number(form.get('application_id')), title: form.get('title'), topic: form.get('topic'), starts_at: new Date(form.get('starts_at')).toISOString(), ends_at: new Date(form.get('ends_at')).toISOString() }) }); output.textContent = JSON.stringify(result, null, 2); formElement.reset(); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
+});
+document.addEventListener('click', async (event) => {
+  const review = event.target.closest('[data-matching-review]');
+  if (review) { const output = $('#matching-review-output'); output.innerHTML = 'Calculating review…'; try { renderMatchingReview(await api(`/api/vacancies/${review.dataset.matchingReview}/matching-review`)); } catch (error) { output.textContent = error.message; } return; }
+  const connect = event.target.closest('#connect-calendar');
+  if (connect) { window.location.href = '/api/calendar/oauth/start'; return; }
+  const button = event.target.closest('[data-calendar-interview]');
+  if (!button) return;
+  button.disabled = true;
+  try { await api(`/api/interviews/${button.dataset.calendarInterview}/calendar`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ user_confirmed: true }) }); await loadDashboardSafe(); } catch (error) { button.disabled = false; alert(error.message); }
+});
+$('#auth-form').addEventListener('submit', submitLogin);
+$('#logout').addEventListener('click', async () => {
+  try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* cookie may already be gone */ }
+  showAuthScreen();
 });
 applyLanguage();
-loadDashboardSafe();
+initAuth();

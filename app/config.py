@@ -25,6 +25,20 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = 300.0
     semantic_match_min_score: float = 0.50
     semantic_match_min_margin: float = 0.05
+    djinni_browser_enabled: bool = False
+    djinni_browser_base_url: str = "https://djinni.co"
+    djinni_browser_profile_dir: str = ".runtime/djinni-playwright-profile"
+    djinni_browser_headless: bool = False
+    djinni_browser_timeout_seconds: float = 30.0
+    google_calendar_enabled: bool = False
+    google_calendar_client_secrets_path: str = ".runtime/google-calendar/client-secrets.json"
+    google_calendar_token_path: str = ".runtime/google-calendar/token.json"
+    google_calendar_redirect_uri: str = "https://career.jobplace.com.ua/api/calendar/oauth/callback"
+    google_calendar_id: str = "primary"
+    auth_username: str = ""
+    auth_password_hash: str = ""
+    auth_session_secret: str = ""
+    auth_cookie_name: str = "career_assistant_session"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

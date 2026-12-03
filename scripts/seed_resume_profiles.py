@@ -74,11 +74,29 @@ SEARCH_PROFILES = [
     ("AI Data Engineer", ["ai data", "data engineer", "data platform", "data pipeline", "airflow", "python sql"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote"], 60, "rag-ai-data-engineer"),
 ]
 
+REQUIRED_CV_HEADINGS = (
+    "### Contact Information",
+    "### Professional Summary",
+    "### Technical Skills",
+    "### Professional Experience",
+    "### Selected Projects",
+    "### Education",
+)
+
+
+def validate_resume_content(filename: str, content: str) -> None:
+    missing = [heading for heading in REQUIRED_CV_HEADINGS if heading not in content]
+    if missing:
+        raise ValueError(f"{filename} is not a complete base CV; missing sections: {', '.join(missing)}")
+    if len(content.split()) < 450:
+        raise ValueError(f"{filename} is unexpectedly short; refusing to seed an incomplete CV")
+
 
 def main() -> None:
     with SessionLocal.begin() as db:
         for slug, name, titles, filename in PROFILES:
             content = (RESUMES / filename).read_text(encoding="utf-8")
+            validate_resume_content(filename, content)
             profile = db.scalar(select(ResumeProfile).where(ResumeProfile.slug == slug))
             if profile is None:
                 profile = ResumeProfile(slug=slug, name=name, target_titles=titles, markdown_content=content, status="draft")
@@ -94,10 +112,15 @@ def main() -> None:
                 db.add(RoleProfile(canonical_title=title, aliases=aliases, priority=priority, enabled=True))
         for name, base_url, priority in JOB_SOURCES:
             source = db.scalar(select(JobSource).where(JobSource.name == name))
+            collection_method = "rss" if name in {"DOU", "Djinni"} else "manual"
             if source is None:
-                collection_method = "rss" if name == "DOU" else "manual"
                 source_url = "https://jobs.dou.ua/vacancies/feeds/" if name == "DOU" else base_url
                 db.add(JobSource(name=name, base_url=source_url, priority=priority, collection_method=collection_method, enabled=True))
+            else:
+                source.base_url = "https://jobs.dou.ua/vacancies/feeds/" if name == "DOU" else base_url
+                source.priority = priority
+                source.collection_method = collection_method
+                source.enabled = True
         resume_ids = {profile.slug: profile.id for profile in db.scalars(select(ResumeProfile))}
         for title, slug in ROLE_RESUME_SLUGS.items():
             role = db.scalar(select(RoleProfile).where(RoleProfile.canonical_title == title))

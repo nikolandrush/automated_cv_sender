@@ -1,10 +1,12 @@
 import asyncio
+import hmac
+import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -12,9 +14,12 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.calendar_planner import CalendarEvent, InterviewSlot, PlannerSettings, evaluate_slot
+from app.google_calendar import GoogleCalendarAuthorizationError, GoogleCalendarConfigurationError, GoogleCalendarProvider, oauth_state, validate_oauth_state
+from app.djinni_submission import submit_ready_applications
+from app.benchmark import load_embedding_benchmark
 from app.db import SessionLocal, get_db
 from app.models import (AgentRun, Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, Notification,
-                        RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting, Interview)
+                        RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting, Interview, SemanticMatch)
 from app.scoring import score_vacancy
 from app.autonomy import AgentOrchestrator
 from app.scheduler import autonomous_loop
@@ -24,15 +29,19 @@ from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.local_model import OllamaProvider, build_evidence_prompt
 from app.semantic_matching import match_vacancy
 from app.sources.manual import parse_json_posting
+from app.sources.djinni_browser import DjinniBrowserAdapter, DjinniBrowserConfig
 from app.telemetry import configure_telemetry
 from app.verification import router as verification_router
+from app.auth import SESSION_TTL_SECONDS, LoginThrottle, create_session, read_session, verify_password
 from app.schemas import (
     ApplicationCreate, ApplicationRead, CompanyCreate, CompanyRead, PostingCreate, PostingRead,
     ApplicationStatusHistoryRead, ApplicationStatusUpdate, CandidateFactCreate, CandidateFactRead, IngestPostingRequest,
     IngestPostingResponse, JobSourceCreate, JobSourceRead, ResumeProfileCreate, ResumeProfileRead, ResumeVersionCreate,
     InterviewCreate, InterviewRead, ResumeGenerateRequest, ResumeVersionRead, RoleProfileCreate, RoleProfileRead, SearchProfileCreate, SearchProfileRead, VacancyCreate, VacancyRead,
-    LocalAnswerRequest,
+    LocalAnswerRequest, CalendarActionRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -50,6 +59,36 @@ app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 configure_telemetry(app)
 app.include_router(verification_router)
 app.mount("/static", StaticFiles(directory="web"), name="static")
+
+
+PUBLIC_API_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me"}
+PUBLIC_PATHS = {"/"}
+PUBLIC_PATH_PREFIXES = ("/static/",)
+login_throttle = LoginThrottle()
+
+
+def _authentication_configured() -> bool:
+    return bool(settings.auth_username and settings.auth_password_hash and settings.auth_session_secret)
+
+
+def _is_public_path(path: str) -> bool:
+    return path in PUBLIC_PATHS or path in PUBLIC_API_PATHS or path.startswith(PUBLIC_PATH_PREFIXES)
+
+
+@app.middleware("http")
+async def require_authentication(request: Request, call_next):
+    path = request.url.path
+    if not _is_public_path(path):
+        if not _authentication_configured():
+            return JSONResponse({"detail": "Authentication is not configured"}, status_code=503)
+        username = read_session(request.cookies.get(settings.auth_cookie_name), settings.auth_session_secret)
+        if username != settings.auth_username:
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
 
 
 @app.get("/", include_in_schema=False)
@@ -70,6 +109,132 @@ async def ingest_posting_endpoint(payload: IngestPostingRequest, db: Session = D
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def _djinni_browser_config() -> DjinniBrowserConfig:
+    return DjinniBrowserConfig(
+        base_url=settings.djinni_browser_base_url,
+        profile_dir=settings.djinni_browser_profile_dir,
+        headless=settings.djinni_browser_headless,
+        timeout_seconds=settings.djinni_browser_timeout_seconds,
+    )
+
+
+@app.get("/api/djinni/browser/status")
+async def djinni_browser_status() -> dict[str, object]:
+    return {
+        "enabled": settings.djinni_browser_enabled,
+        "profile_dir": settings.djinni_browser_profile_dir,
+        "headless": settings.djinni_browser_headless,
+        "uses_main_chrome_profile": "google-chrome" in settings.djinni_browser_profile_dir.casefold(),
+        "mcp_enabled": False,
+    }
+
+
+@app.get("/api/djinni/browser/account")
+async def djinni_browser_account() -> dict[str, object]:
+    if not settings.djinni_browser_enabled:
+        raise HTTPException(409, "Djinni browser adapter is disabled; set DJINNI_BROWSER_ENABLED=true")
+    try:
+        async with DjinniBrowserAdapter(_djinni_browser_config()) as adapter:
+            profile = await adapter.fetch_profile()
+            resumes = await adapter.fetch_resumes()
+            applications = await adapter.fetch_application_snapshots()
+    except Exception as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {
+        "profile": {"name": profile.name, "headline": profile.headline, "email": profile.email, "raw_text": profile.raw_text},
+        "resumes": [{"name": item.name, "url": item.url, "text": item.text} for item in resumes],
+        "applications": [item.__dict__ for item in applications],
+    }
+
+
+@app.get("/api/djinni/browser/jobs")
+async def djinni_browser_jobs(search_url: str | None = None) -> list[dict[str, object]]:
+    if not settings.djinni_browser_enabled:
+        raise HTTPException(409, "Djinni browser adapter is disabled; set DJINNI_BROWSER_ENABLED=true")
+    try:
+        async with DjinniBrowserAdapter(_djinni_browser_config()) as adapter:
+            postings = await adapter.fetch_jobs(search_url)
+    except Exception as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return [item.__dict__ for item in postings]
+
+
+@app.post("/api/djinni/browser/jobs/ingest")
+async def ingest_djinni_browser_jobs(search_url: str | None = None, db: Session = Depends(get_db)) -> dict[str, int]:
+    if not settings.djinni_browser_enabled:
+        raise HTTPException(409, "Djinni browser adapter is disabled; set DJINNI_BROWSER_ENABLED=true")
+    try:
+        async with DjinniBrowserAdapter(_djinni_browser_config()) as adapter:
+            postings = await adapter.fetch_jobs(search_url)
+    except Exception as exc:
+        raise HTTPException(503, str(exc)) from exc
+    ingested = 0
+    for parsed in postings:
+        ingest_posting(parsed, db)
+        ingested += 1
+    return {"received": len(postings), "ingested": ingested}
+
+
+@app.post("/api/auth/login")
+async def login(request: Request) -> JSONResponse:
+    if not _authentication_configured():
+        return JSONResponse({"detail": "Authentication is not configured"}, status_code=503)
+
+    client_key = request.client.host if request.client else "unknown"
+    if login_throttle.is_blocked(client_key):
+        return JSONResponse({"detail": "Too many failed login attempts. Try again later."}, status_code=429)
+
+    try:
+        payload = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid JSON") from exc
+
+    username = str(payload.get("username", ""))
+    password = str(payload.get("password", ""))
+    username_ok = hmac.compare_digest(username, settings.auth_username)
+    password_ok = verify_password(password, settings.auth_password_hash)
+    if not (username_ok and password_ok):
+        login_throttle.record_failure(client_key)
+        return JSONResponse({"detail": "Invalid credentials"}, status_code=401)
+
+    login_throttle.reset(client_key)
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    secure_cookie = forwarded_proto == "https" or request.url.scheme == "https"
+    response = JSONResponse({"authenticated": True, "username": settings.auth_username})
+    response.set_cookie(
+        settings.auth_cookie_name,
+        create_session(settings.auth_username, settings.auth_session_secret),
+        httponly=True,
+        secure=secure_cookie,
+        samesite="lax",
+        max_age=SESSION_TTL_SECONDS,
+        path="/",
+    )
+    return response
+
+
+@app.get("/api/auth/me")
+async def auth_me(request: Request) -> JSONResponse:
+    if not _authentication_configured():
+        return JSONResponse({"detail": "Authentication is not configured"}, status_code=503)
+    username = read_session(request.cookies.get(settings.auth_cookie_name), settings.auth_session_secret)
+    if username is None:
+        return JSONResponse({"detail": "Authentication required"}, status_code=401)
+    return JSONResponse({"authenticated": True, "username": username})
+
+
+@app.post("/api/auth/logout")
+async def logout() -> JSONResponse:
+    response = JSONResponse({"authenticated": False})
+    response.delete_cookie(settings.auth_cookie_name, path="/")
+    return response
+
+
+@app.get("/api/embedding-benchmark")
+async def embedding_benchmark() -> dict[str, object]:
+    return load_embedding_benchmark()
 
 
 @app.get("/api/agent/model-status")
@@ -115,7 +280,10 @@ async def agent_status(db: Session = Depends(get_db)) -> dict[str, object]:
 
 @app.post("/api/agent/run", status_code=201)
 async def run_agent_once(db: Session = Depends(get_db)) -> dict[str, object]:
-    return AgentOrchestrator(db).run_once()
+    summary = AgentOrchestrator(db).run_once()
+    if settings.autonomous_auto_submit:
+        summary["submission"] = await submit_ready_applications(db)
+    return summary
 
 
 @app.get("/api/notifications")
@@ -186,6 +354,89 @@ async def update_search_profile(profile_id: int, payload: SearchProfileCreate, d
 @app.get("/api/calendar/settings")
 async def calendar_settings() -> dict[str, int]:
     return {"minimum_preparation_hours": settings.interview_min_prep_hours, "same_topic_gap_minutes": settings.interview_same_topic_gap_minutes, "different_topic_gap_hours": settings.interview_different_topic_gap_hours}
+
+
+def _google_calendar_provider() -> GoogleCalendarProvider:
+    if not settings.google_calendar_enabled:
+        raise HTTPException(409, "Google Calendar is disabled; set GOOGLE_CALENDAR_ENABLED=true")
+    return GoogleCalendarProvider(
+        client_secrets_path=settings.google_calendar_client_secrets_path,
+        token_path=settings.google_calendar_token_path,
+        redirect_uri=settings.google_calendar_redirect_uri,
+        calendar_id=settings.google_calendar_id,
+    )
+
+
+@app.get("/api/calendar/status")
+async def google_calendar_status() -> dict[str, object]:
+    if not settings.google_calendar_enabled:
+        return {"enabled": False, "configured": False, "authorized": False}
+    provider = _google_calendar_provider()
+    try:
+        authorized = await asyncio.to_thread(provider.is_authorized)
+        return {"enabled": True, "configured": True, "authorized": authorized, "calendar_id": settings.google_calendar_id}
+    except (GoogleCalendarConfigurationError, GoogleCalendarAuthorizationError) as exc:
+        return {"enabled": True, "configured": False, "authorized": False, "error": str(exc)}
+
+
+@app.get("/api/calendar/oauth/start")
+async def google_calendar_oauth_start(request: Request) -> RedirectResponse:
+    username = read_session(request.cookies.get(settings.auth_cookie_name), settings.auth_session_secret)
+    if username != settings.auth_username:
+        raise HTTPException(401, "Authentication required")
+    provider = _google_calendar_provider()
+    if not settings.auth_session_secret:
+        raise HTTPException(503, "Authentication session secret is not configured")
+    try:
+        state = oauth_state(settings.auth_session_secret, username)
+        url = await asyncio.to_thread(provider.authorization_url, state)
+    except GoogleCalendarConfigurationError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return RedirectResponse(url)
+
+
+@app.get("/api/calendar/oauth/callback")
+async def google_calendar_oauth_callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None) -> HTMLResponse:
+    username = read_session(request.cookies.get(settings.auth_cookie_name), settings.auth_session_secret)
+    if username != settings.auth_username:
+        raise HTTPException(401, "Authentication required")
+    if error:
+        return HTMLResponse(f"Google Calendar authorization was declined: {error}", status_code=400)
+    if not code or not state or not validate_oauth_state(settings.auth_session_secret, username, state):
+        raise HTTPException(400, "Invalid or expired Google Calendar OAuth state")
+    try:
+        await asyncio.to_thread(_google_calendar_provider().complete_authorization, code, state)
+    except (GoogleCalendarConfigurationError, GoogleCalendarAuthorizationError) as exc:
+        logger.exception("Google Calendar OAuth callback failed: %s", exc)
+        raise HTTPException(502, str(exc)) from exc
+    return HTMLResponse("<h1>Google Calendar connected</h1><p>You can close this window and return to Career Assistant.</p>")
+
+
+@app.post("/api/interviews/{interview_id}/calendar", response_model=InterviewRead)
+async def publish_interview_to_google_calendar(interview_id: int, payload: CalendarActionRequest, db: Session = Depends(get_db)) -> Interview:
+    if not payload.user_confirmed:
+        raise HTTPException(409, "Explicit confirmation is required before creating a calendar event")
+    item = db.get(Interview, interview_id)
+    if item is None:
+        raise HTTPException(404, "Interview not found")
+    if item.external_event_id:
+        raise HTTPException(409, "Interview is already linked to a calendar event")
+    provider = _google_calendar_provider()
+    try:
+        existing = await asyncio.to_thread(provider.list_events, item.starts_at, item.ends_at)
+    except (GoogleCalendarConfigurationError, GoogleCalendarAuthorizationError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    slot = InterviewSlot(item.starts_at, item.ends_at, item.title, item.topic, item.resume_profile_id)
+    decision = evaluate_slot(datetime.utcnow(), slot, existing, PlannerSettings())
+    if not decision.can_book:
+        raise HTTPException(409, decision.reason)
+    try:
+        item.external_event_id = await asyncio.to_thread(provider.create_event, slot)
+    except (GoogleCalendarConfigurationError, GoogleCalendarAuthorizationError) as exc:
+        raise HTTPException(502, str(exc)) from exc
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 @app.get("/api/interviews", response_model=list[InterviewRead])
@@ -349,6 +600,23 @@ async def semantic_match_endpoint(vacancy_id: int, db: Session = Depends(get_db)
     if vacancy is None:
         raise HTTPException(404, "Vacancy not found")
     return match_vacancy(db, vacancy)
+
+
+@app.get("/api/vacancies/{vacancy_id}/matching-review")
+async def matching_review_endpoint(vacancy_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    vacancy = db.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404, "Vacancy not found")
+    rows = list(db.scalars(select(SemanticMatch).where(SemanticMatch.vacancy_id == vacancy_id).order_by(SemanticMatch.score.desc())))
+    if not rows:
+        return {"status": "NEEDS_USER_INPUT", "reason": "No persisted semantic ranking is available; run matching before review", "vacancy_id": vacancy_id, "ranking": []}
+    profiles = {profile.id: profile.name for profile in db.scalars(select(ResumeProfile).where(ResumeProfile.id.in_([row.resume_profile_id for row in rows])))}
+    ranking = [{"resume_profile_id": row.resume_profile_id, "resume_profile_name": profiles.get(row.resume_profile_id, f"CV #{row.resume_profile_id}"), "status": row.status, "score": row.score, "model": {"name": row.model_name, "version": row.model_version, "dimension": row.dimension}, "components": row.components, "explanation": row.explanation} for row in rows]
+    eligible = [row for row in rows if row.status == "ELIGIBLE"]
+    margin = (eligible[0].score - eligible[1].score) if len(eligible) > 1 else (eligible[0].score if eligible else 0.0)
+    confident = bool(eligible) and eligible[0].score >= settings.semantic_match_min_score and margin >= settings.semantic_match_min_margin
+    applications = list(db.scalars(select(Application).where(Application.vacancy_id == vacancy_id).order_by(Application.id.desc())))
+    return {"status": "MATCHED" if confident else "NEEDS_USER_INPUT", "reason": None if confident else "Top CV is not sufficiently separated from the next eligible CV", "vacancy_id": vacancy_id, "vacancy_title": vacancy.role_title, "thresholds": {"min_score": settings.semantic_match_min_score, "min_margin": settings.semantic_match_min_margin}, "top_score": eligible[0].score if eligible else None, "margin": margin, "application_statuses": [{"id": item.id, "status": item.status} for item in applications], "ranking": ranking}
 
 
 @app.get("/api/vacancies/{vacancy_id}/merge-candidates")

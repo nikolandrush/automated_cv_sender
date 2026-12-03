@@ -3,6 +3,7 @@ import logging
 
 from app.config import settings
 from app.autonomy import AgentOrchestrator
+from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -15,6 +16,8 @@ async def autonomous_loop(stop_event: asyncio.Event) -> None:
         db = SessionLocal()
         try:
             AgentOrchestrator(db).run_once()
+            if settings.autonomous_auto_submit:
+                await submit_ready_applications(db)
         except Exception:
             logger.exception("Autonomous agent cycle failed")
         finally:

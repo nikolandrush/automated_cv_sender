@@ -5,8 +5,37 @@ services:
       DATABASE_URL: postgresql+psycopg://job_search:job_search@postgres:5432/job_search_assistant
       OTEL_ENABLED: "true"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      AUTH_USERNAME: ${AUTH_USERNAME:-}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:-}
+      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:-}
+      GOOGLE_CALENDAR_ENABLED: ${GOOGLE_CALENDAR_ENABLED:-false}
+      GOOGLE_CALENDAR_CLIENT_SECRETS_PATH: /app/.runtime/google-calendar/client-secrets.json
+      GOOGLE_CALENDAR_TOKEN_PATH: /app/.runtime/google-calendar/token.json
+      GOOGLE_CALENDAR_REDIRECT_URI: ${GOOGLE_CALENDAR_REDIRECT_URI:-https://career.jobplace.com.ua/api/calendar/oauth/callback}
+      GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-primary}
+      DJINNI_BROWSER_ENABLED: "true"
+      DJINNI_BROWSER_PROFILE_DIR: /app/.runtime/djinni-playwright-profile
+      DJINNI_BROWSER_HEADLESS: "true"
+      DJINNI_BROWSER_TIMEOUT_SECONDS: "30"
+      LOCAL_LLM_ENABLED: "true"
+      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434
+      LOCAL_LLM_MODEL: qwen3:8b
+      EMBEDDING_MODEL: mxbai-embed-large
+      EMBEDDING_MODEL_VERSION: latest
+      EMBEDDING_DIMENSION: "1024"
+      EMBEDDING_TIMEOUT_SECONDS: "300"
+      AUTONOMOUS_AGENT_ENABLED: "true"
+      AUTONOMOUS_POLL_INTERVAL_MINUTES: "10"
+      AUTONOMOUS_AUTO_SUBMIT: "true"
+      DOU_AUTOMATION_CONSENT: "false"
     ports:
       - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./.runtime/google-calendar:/app/.runtime/google-calendar
+      - ./.runtime/djinni-playwright-profile:/app/.runtime/djinni-playwright-profile
+      - ./output/pdf:/app/output/pdf:ro
     depends_on:
       postgres:
         condition: service_healthy

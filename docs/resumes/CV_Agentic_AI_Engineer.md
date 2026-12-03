@@ -1,23 +1,65 @@
-# Nikolay Andrushok
-## Agentic AI Engineer / LLM Engineer
+# Nikolay (Mykola) Andrushok
+## Agentic AI Engineer | LLM Engineer | AI Integration Engineer
 
-### Profile
-LLM Engineer focused on agentic workflows, tool-using assistants, structured routing, retrieval-augmented generation, and reliable integration services. Strongest evidence includes LangGraph orchestration, intent pipelines, checkpointing, local Ollama inference, and retrieval systems.
+### Contact Information
+- Email: nikolandrush@gmail.com
+- Phone / WhatsApp: +380 99 500 9719
+- Telegram: https://t.me/Chat_Gadyaev
+- LinkedIn: https://www.linkedin.com/in/nikolay-andrushok-30085714/
+- Location: Ukraine; open to international remote work
 
-### Selected engineering work
+### Professional Summary
+Agentic AI and LLM Engineer focused on tool-using assistants, bounded orchestration, structured routing, retrieval-augmented generation, and reliable integration services. Strengths include LangGraph state machines, intent pipelines, checkpoint recovery, structured JSON workflows, local Ollama/Qwen inference, SQL-safe tool execution, and provenance-aware retrieval.
 
-- Designed a LangGraph-based AI assistant with multi-intent classification, bounded tool-routing loops, pending-intent recovery, and graceful invalid-output handling.
-- Built service integrations around PostgreSQL, scoped SQL generation, asynchronous resource management, and resilient message transport.
-- Implemented RAG components with query embedding, dense+sparse retrieval, candidate merging, CrossEncoder reranking, thresholding, and access control.
-- Implemented local LLM alternatives using Ollama/Qwen-family models with fast/heavy routing, retries, cache layers, and model lifecycle controls.
+### Technical Skills
+| Area | Technologies | Period / context |
+|---|---|---|
+| Agent orchestration | LangGraph, LangChain, LlamaIndex, intent routing, tool calling, structured outputs, retry/fallback design | AI Event Assistant and portfolio projects |
+| LLM/local inference | OpenAI API, Ollama, Qwen, local routing, caching, VRAM-aware execution | ExpoPlatform and SPEKTR projects |
+| Retrieval | RAG, embeddings, dense+sparse search, BM25, CrossEncoder, Qdrant, pgvector | RAG Service and portfolio projects |
+| Backend/integration | Python, FastAPI, PostgreSQL, SQL, REST, async Python, AMQP/RabbitMQ | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Jul 2025–Present |
+| NLP/engineering | Classification, summarisation, entity extraction, transformers, spaCy, Docker, Git, pandas, NumPy | Applied AI and data projects |
 
-### Stack
+### Professional Experience
+#### ExpoPlatform — ML Engineer / GenAI Developer
+**Sep 2025–Present**
+- Owned the AI/ML direction as the sole AI Engineer, including architecture, model/library selection, integration, and technical control.
+- Designed LangGraph orchestration for multi-intent conversations, bounded tool loops, pending-intent recovery, invalid-output handling, PostgreSQL checkpoints, and SSE delivery.
+- Built AI integrations with scoped SQL, deterministic routing/grounding, tenant-aware access, and resilient recommendation-service communication.
 
-Python, LangGraph, LangChain, LlamaIndex, OpenAI API, Ollama, Qwen, FastAPI, PostgreSQL, Qdrant, pgvector, Weaviate, Neo4j, embeddings, CrossEncoder, transformers, Docker, Git.
+#### SoftTeco — Machine Learning Engineer
+**Jul 2021–Dec 2025**
+- Worked on applied ML/NLP, document processing, retrieval, and API integration patterns.
 
-### Additional strengths
+#### MeYes — Head of Artificial Intelligence
+**Feb 2024–Jun 2024**
+- Led artificial-intelligence work across applied AI initiatives.
 
-NLP classification, summarization, entity extraction, clustering, recommendation logic, structured JSON workflows, fallback design, provenance-aware processing, and technical documentation.
+### Selected Projects
+#### AI Event Assistant — Multi-Tenant Conversational System
+**AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
+- Built the intent-to-tool path for live event data: classification, routing, scoped SQL, grounding, and response streaming.
+- Implemented checkpoint lifecycle, idempotent turns, pending-intent recovery, tenant resolution, and deterministic permission boundaries.
 
-*Draft: employment chronology and production scale are not yet confirmed.*
+#### Enterprise RAG Knowledge Assistant
+**AI / Backend Engineer contribution | Feb 2026–Aug 2026**
+- Implemented retrieval orchestration and context assembly with hierarchical chunks, dense/sparse retrieval, deduplication, CrossEncoder reranking, threshold filtering, and caller-aware access control.
 
+#### Local LLM Routing and Retrieval Systems
+**Applied AI projects**
+- Built fast/heavy Ollama/Qwen routing, retry/fallback behaviour, persistent decision caching, VRAM-aware lifecycle controls, model metadata, and mismatch protection.
+
+#### SPEKTR News Forecasting
+**AI/ML project**
+- Separated deterministic keyword filtering, grey-zone LLM classification, entity extraction, embedding similarity, clustering, temporal linking, and forecasting stages.
+
+### Education
+Kharkiv National University of Radio Electronics.
+Faculty of Computer Science, Department of AI Systems.
+Degree: Bachelor's and Specialist's degrees (Master's-level qualification).
+Graduation year: 2016.
+
+### Languages
+- Ukrainian — Native
+- Russian — Native
+- English — B2 (Upper-Intermediate)

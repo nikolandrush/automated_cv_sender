@@ -12,11 +12,11 @@
 |---|---|
 | Stage 0 — Repository discovery | Завершён |
 | Stage 1 — Candidate Profile + CV drafts | Завершён |
-| Stage 2 — Backend foundation | Реализация завершена; PostgreSQL runtime validation pending |
-| Stage 3 — Vacancy identity and application workflow | Implementation complete; PostgreSQL validation pending |
-| Stage 4 — Resume management foundation | IN PROGRESS |
+| Stage 2 — Backend foundation | Реализация завершена; runtime проверен в Docker/PostgreSQL |
+| Stage 3 — Vacancy identity and application workflow | Реализован; runtime проверен на рабочей БД |
+| Stage 4 — Resume management foundation | Реализован; CV, matching review и cover-letter workflow подключены |
 | Interview/calendar scheduling foundation | Реализованы provider contract и правила планирования; Google Calendar connector не подключён |
-| Stage 5 — Verification | Не начат; включает финальную проверку Stage 0–4 и отложенные PostgreSQL-проверки |
+| Stage 5 — Verification | В ПРОЦЕССЕ; остаётся завершить live-проверку автоматического submit на следующей заявке и полный regression run |
 
 | Компонент | Статус |
 |---|---|
@@ -44,15 +44,15 @@
 
 | Компонент | Текущее состояние | Недостающая функциональность / следующий шаг |
 |---|---|---|
-| Background Scheduler | Реализован опциональный asyncio scheduler с интервалом 45 минут по умолчанию | Включить после проверки production deployment |
-| Agent Orchestrator | Реализован persisted `AgentRun`, ручной запуск `POST /api/agent/run`, DOU RSS ingestion, scoring и подготовка одной Application с evidence-based CV | Добавить реальный authenticated submit channel |
+| Background Scheduler | Реализован опциональный asyncio scheduler; в текущем Docker runtime включён с интервалом 10 минут | После исправления live-form завершить проверку автоматической подачи |
+| Agent Orchestrator | Реализован persisted `AgentRun`, ручной запуск `POST /api/agent/run`, RSS ingestion, scoring и подготовка Application с evidence-based CV и коротким cover letter | Проверить связку с Djinni submit stage на следующей `ready_for_submission` заявке |
 | Vacancy scoring | Реализован evidence-based score endpoint `GET /api/vacancies/{id}/score` с RoleProfile, confirmed facts и CV terms | Настроить пользовательские веса/порог после runtime-валидации |
 | Search profiles | Реализованы сохраняемые профили поиска с include/exclude keywords, локацией, форматом работы, min score и привязкой к CV | Настроить пользовательские веса и дополнительные query-параметры Djinni после накопления истории |
 | Persistent State | Реализованы миграция `0006`, `AgentRun`, `Notification` | Добавить состояния ответа рекрутера и resume последнего шага workflow |
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
 | Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling защищён явным consent guard | Проверить Djinni ingestion на PostgreSQL и реализовать authenticated submit adapter |
-| Application submission | Draft/ready Application сохраняется; Djinni submit adapter подготовлен, но live-подача требует authenticated session и отдельного подтверждения конкретного отклика | Проверить один реальный тестовый отклик через пользовательскую Djinni-сессию; CAPTCHA/MFA/legal consent границы сохраняются |
+| Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true` | Текущая первая автоматическая попытка по Application #1 остановлена безопасно: на форме не найдено поле сообщения; селекторы формы нужно уточнить. Application #2 ранее подтверждена Djinni как отправленная |
 | Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
 | Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
 | Google Calendar | Есть `CalendarProvider` contract и planner rules | OAuth credentials и реальный Google Calendar provider не подключены |
@@ -104,14 +104,15 @@ Live-ограничение: в текущем sandbox нет доступа к 
 - сформировать первые специализированные резюме из существующей базы документов;
 - обеспечить просмотр API через Swagger.
 
-Пока НЕ реализовывать:
+Не входит в текущий объём:
 
 - автоматический scraping всех job-платформ;
-- автоматическую отправку заявок;
 - обход CAPTCHA и защит сайтов;
-- браузерную автоматизацию массовой отправки;
-- сложную ML/embedding-based дедупликацию;
-- отдельный frontend, если backend/API ещё не стабилизирован.
+- автоматическая отправка на площадках без разрешённого authenticated adapter;
+- сложная ML/embedding-based дедупликация;
+- отдельный frontend сверх текущего web-интерфейса.
+
+Для Djinni authenticated Playwright adapter уже подключён как отдельный разрешённый канал. Его массовый runtime ещё не считается принятым до успешной проверки следующей одной заявки и повторного цикла без дублирования.
 
 Архитектура должна предусматривать последующее подключение этих возможностей через отдельные adapters (адаптеры).
 
@@ -423,6 +424,8 @@ VAC-001:
 
 Не подменять отсутствие информации предположениями.
 
+Candidate Profile должен сохранять не только проектные факты, но и CV-critical fields: canonical name, contact details, employment chronology, companies, roles, dates, education, languages, technology evidence periods и source/evidence status. Если поле отсутствует в исходных документах, оно должно быть явно помечено как `TO_BE_CONFIRMED` и не может быть заполнено генератором догадкой.
+
 ### 7.3 Первоначальные варианты резюме
 
 Подготовить пять базовых специализированных CV:
@@ -458,7 +461,11 @@ VAC-001:
 
 Резюме должны быть краткими, профессиональными, на английском языке и ориентированными на международный IT-рынок.
 
-Ориентир — 1–2 страницы, если объём релевантного опыта это позволяет.
+Каждое базовое CV является самостоятельным документом, а специализация меняет позиционирование, порядок и глубину раскрытия опыта, но не его полноту. Минимальные обязательные разделы каждого CV: `Contact Information`, `Professional Summary`, `Technical Skills`, `Professional Experience`, `Education`, `Selected Projects` и `Languages` при наличии языковых фактов.
+
+Technical Skills должны по возможности указывать подтверждённый период/проект использования и evidence status. Professional Experience должна сохранять хронологию, компанию, роль и даты; при конфликте дат публиковать безопасную пометку `TO_BE_CONFIRMED`, а не выбирать дату молча. Selected Projects должны описывать задачу, личную ответственность, конкретные инженерные действия и подтверждённый результат, а не только краткое название проекта.
+
+Ориентир — 1–2 страницы, если объём релевантного опыта это позволяет; этот ориентир не разрешает удалять обязательные разделы, хронологию или релевантный подтверждённый опыт.
 
 Не нужно перечислять все проекты. В каждом CV должны оставаться наиболее релевантные проекты и инженерные достижения.
 
@@ -481,6 +488,8 @@ VAC-001:
 Если вакансия требует C++, PyTorch production, Spark, Kubernetes или другую технологию, которая не подтверждена в Candidate Profile, это должно быть видно в gap analysis.
 
 Каждая версия резюме должна сохранять связь с исходной вакансией и использованными фактами.
+
+Адаптация не может превращать полноценное базовое CV в краткий project summary: обязательные разделы, контактный блок, образование, хронология опыта и evidence-периоды технологий сохраняются. `TO_BE_CONFIRMED` поля могут быть показаны пользователю как незаполненные, но не должны маскироваться под подтверждённые данные.
 
 ### 7.4.1 Semantic Vacancy-to-CV Matching Engine
 
@@ -531,9 +540,67 @@ Fallback на первый активный CV запрещён. Если ни �
 8. Подключить ranking к evidence-based CV adaptation и сохранению gap analysis.
 9. Добавить unit-, integration- и failure-тесты для cache, недоступной Ollama, hard constraints, ranking и отсутствия неподтверждённых claims.
 
+### 7.4.2 Текущий runtime matching и submission workflow
+
+Текущий runtime использует PostgreSQL как единственную БД и локальную Ollama для embeddings. Векторное хранилище не выносится в Qdrant или pgvector: embeddings и метаданные сохраняются в PostgreSQL, а cosine similarity вычисляется в Python. Абстракция `VectorStore` сохранена для будущего подключения другой реализации.
+
+В Docker Compose зафиксированы следующие рабочие параметры:
+
+- `EMBEDDING_MODEL=mxbai-embed-large`;
+- `EMBEDDING_MODEL_VERSION=latest`;
+- `EMBEDDING_DIMENSION=1024`;
+- `LOCAL_LLM_BASE_URL=http://host.docker.internal:11434`;
+- `AUTONOMOUS_AGENT_ENABLED=true`;
+- `AUTONOMOUS_POLL_INTERVAL_MINUTES=10`;
+- `AUTONOMOUS_AUTO_SUBMIT=true`;
+- `DJINNI_BROWSER_ENABLED=true`;
+- отдельный persistent Playwright profile: `/app/.runtime/djinni-playwright-profile`.
+
+Ollama не должна использовать профиль или cookies основного Chrome. Первая авторизация выполняется вручную через `scripts/djinni_browser_login.py`; последующие запуски используют только отдельный persistent profile. CAPTCHA, MFA, login redirect и изменившаяся форма являются безопасными стоп-условиями.
+
+Жизненный цикл автоматической подачи:
+
+1. `AgentOrchestrator.run_once()` получает и дедуплицирует вакансии, выполняет matching/ranking и создаёт `Application` со статусом `ready_for_submission` только при разрешённом решении.
+2. Оркестратор сохраняет краткий cover letter, составленный только из подтверждённых фактов и релевантных проектов; язык определяется по тексту вакансии, для англоязычных вакансий используется английский.
+3. Scheduler и `POST /api/agent/run` вызывают `submit_ready_applications()` только при включённых `AUTONOMOUS_AUTO_SUBMIT` и `DJINNI_BROWSER_ENABLED`.
+4. Для каждой заявки выбирается CV по сохранённому `resume_version_id` и маппингу профиля на загруженный Djinni PDF. Fallback на первый CV не допускается.
+5. Adapter открывает вакансию в отдельном Playwright profile, раскрывает форму, заполняет сообщение и выбирает соответствующий CV. Статус `submitted` и внешний URL записываются только после проверяемого подтверждения Djinni (`applied=ok` или явный confirmation marker).
+6. При ошибке формы, CAPTCHA/MFA, отсутствии авторизации или недоступном компоненте заявка не отправляется; в `ApplicationStatusHistory` сохраняется причина, а цикл останавливается на этой заявке.
+
+Текущий факт runtime-проверки на 2026-12-03:
+
+- Docker image собран с Playwright Chromium и системными зависимостями;
+- Alembic migration `0011_application_cover_letter` применена;
+- контейнер app работает на `8000`, PostgreSQL и Jaeger запущены;
+- Application #2 (`Senior AI Platform Engineer`) имеет подтверждённый статус `submitted` и Djinni reference `?applied=ok`;
+- Application #1 (`Forward Deployed Engineer`) остаётся `ready_for_submission`: первая автоматическая попытка остановилась до отправки, потому что текущая форма не показала ожидаемое textarea-поле. Следующий агент должен сначала исследовать фактический DOM этой формы, исправить селекторы и повторить только одну контролируемую заявку.
+
+Ключевые точки кода для продолжения:
+
+- `app/djinni_submission.py` — submit stage и переходы статусов;
+- `app/scheduler.py` — периодический вызов orchestrator и submit stage;
+- `app/autonomy.py` — ingestion, matching, ranking и подготовка Application/cover letter;
+- `app/sources/djinni_browser.py` — отдельный Playwright adapter и безопасные stop-условия;
+- `app/cover_letter.py` — короткие письма из подтверждённых фактов;
+- `alembic/versions/0011_application_cover_letter.py` — поле `Application.cover_letter`;
+- `web/app.js` и `web/index.html` — отображение статусов, cover letter и рейтинга пяти CV.
+
+Рекомендуемый порядок продолжения:
+
+1. Исследовать DOM формы Application #1 в выделенном Playwright profile, не используя основной Chrome и не извлекая cookies.
+2. Исправить только селекторы submit form и добавить regression mock/fixture-тест.
+3. Запустить один ручной `POST /api/agent/run` при включённом auto-submit и проверить внешний Djinni reference.
+4. Повторить цикл и подтвердить, что `submitted` заявки не выбираются повторно.
+5. Только после этого считать scheduler-based automatic submission проверенной.
+6. Затем выполнить полный pytest/regression run, проверить UI matching review и оформить отдельный commit.
+
+Не считать массовую автоматическую подачу протестированной до успешной проверки именно этого сценария и записи подтверждённого external reference. После исправления формы проверить также, что повторный scheduler не отправляет уже `submitted` заявку.
+
 ### 7.5 Форматы документов
 
 Базовые результаты генерации сохранять в Markdown для прозрачности и редактирования.
+
+До загрузки CV в PostgreSQL seed-механизм обязан проверять наличие обязательных разделов и минимальную содержательную полноту каждого из пяти файлов. Seed не должен принимать короткий project-only документ как `ResumeProfile`. После seed в БД должен попадать полный текст именно соответствующего Markdown-файла, без потери разделов или подмены специализации.
 
 Предусмотреть экспорт в:
 

@@ -9,7 +9,10 @@ from app.normalization import normalize_text
 
 async def request(method: str, url: str, **kwargs):
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as client:
+        if url != "/api/health" and not url.startswith("/api/auth/"):
+            login = await client.post("/api/auth/login", json={"username": "test-user", "password": "test-password"})
+            assert login.status_code == 200, login.text
         return await client.request(method, url, **kwargs)
 
 

@@ -61,6 +61,7 @@ class ApplicationCreate(BaseModel):
     submitted_at: datetime | None = None
     submission_reference: str | None = None
     submission_confirmed_at: datetime | None = None
+    cover_letter: str | None = None
     notes: str | None = None
     allow_duplicate: bool = False
 
@@ -141,6 +142,10 @@ class InterviewRead(InterviewCreate):
     external_event_id: str | None = None
     preparation_hours: int
     model_config = ConfigDict(from_attributes=True)
+
+
+class CalendarActionRequest(BaseModel):
+    user_confirmed: bool = False
 
 
 class JobSourceCreate(BaseModel):
