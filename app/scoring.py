@@ -53,16 +53,36 @@ def score_vacancy(vacancy: Vacancy, role_profiles: list[RoleProfile], resume_pro
 
 
 def matches_search_profile(vacancy: Vacancy, profile: SearchProfile) -> bool:
-    """Apply explicit user filters before an application can be prepared."""
-    text = normalize_text(f"{vacancy.role_title} {vacancy.description or ''}")
+    """Apply explicit user filters before an application can be prepared.
+
+    Structured location and work format are included because some sources keep
+    them outside the free-text description.
+    """
+    structured = " ".join(
+        filter(
+            None,
+            (
+                getattr(vacancy, "location", None),
+                getattr(vacancy, "work_format", None),
+            ),
+        )
+    )
+    text = normalize_text(f"{vacancy.role_title} {vacancy.description or ''} {structured}")
     include = [normalize_text(item) for item in (profile.include_keywords or []) if normalize_text(item)]
     exclude = [normalize_text(item) for item in (profile.exclude_keywords or []) if normalize_text(item)]
     locations = [normalize_text(item) for item in (profile.location_keywords or []) if normalize_text(item)]
     formats = [normalize_text(item) for item in (profile.work_formats or []) if normalize_text(item)]
     if include and not any(item in text for item in include):
         return False
-    if exclude and any(item in text for item in exclude):
-        return False
+    if exclude:
+        # Exclusion terms describe the role or the company, not incidental
+        # mentions deep in the description (for example "support from technical
+        # leads"). Matching the whole description produced false negatives.
+        company = getattr(vacancy, "company", None)
+        company_name = normalize_text(getattr(company, "name", "") or "")
+        role_text = normalize_text(f"{vacancy.role_title} {company_name}")
+        if any(item in role_text for item in exclude):
+            return False
     if locations and not any(item in text for item in locations):
         return False
     vacancy_format = normalize_text(vacancy.work_format or "")

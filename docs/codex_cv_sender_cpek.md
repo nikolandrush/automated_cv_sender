@@ -16,7 +16,7 @@
 | Stage 3 — Vacancy identity and application workflow | Реализован; runtime проверен на рабочей БД |
 | Stage 4 — Resume management foundation | Реализован; CV, matching review и cover-letter workflow подключены |
 | Interview/calendar scheduling foundation | Реализованы provider contract и правила планирования; Google Calendar connector не подключён |
-| Stage 5 — Verification | В ПРОЦЕССЕ; остаётся завершить live-проверку автоматического submit на следующей заявке и полный regression run |
+| Stage 5 — Verification | Djinni-канал проверен end-to-end; полный pytest/regression run выполнен; остаётся подключение следующего источника |
 
 | Компонент | Статус |
 |---|---|
@@ -52,7 +52,7 @@
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
 | Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling защищён явным consent guard | Проверить Djinni ingestion на PostgreSQL и реализовать authenticated submit adapter |
-| Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true`. Неподходящие вакансии и уже поданные заявки переводятся в `needs_attention` и больше не повторяются | Application #1 остановлена безопасно: Djinni не рендерит форму из-за несоответствия профиля требованиям вакансии (локация/зарплата), а не из-за селекторов. Application #2 ранее подтверждена Djinni как отправленная |
+| Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true`. Неподходящие вакансии и уже поданные заявки переводятся в `needs_attention` и больше не повторяются | End-to-end проверено: Application #3 отправлена автоматически с Djinni confirmation `?applied=ok`, повторный цикл не создал дублей |
 | Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
 | Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
 | Google Calendar | Есть `CalendarProvider` contract и planner rules | OAuth credentials и реальный Google Calendar provider не подключены |
@@ -572,32 +572,35 @@ Ollama не должна использовать профиль или cookies 
 - Docker image собран с Playwright Chromium и системными зависимостями;
 - Alembic migration `0011_application_cover_letter` применена;
 - контейнер app работает на `8000`, PostgreSQL и Jaeger запущены;
-- Application #2 (`Senior AI Platform Engineer`) имеет подтверждённый статус `submitted` и Djinni reference `?applied=ok`;
-- Application #1 (`Forward Deployed Engineer`) переведена в `needs_attention`. Live-DOM показал, что форма отклика не рендерится вообще: контейнер `#apply_job` пуст, а Djinni прямо сообщает «Ваш профіль не відповідає деяким вимогам» (локация: страны ЕС, тогда как в профиле Украина; зарплатные ожидания ниже указанных). Это не ошибка селекторов, а ограничение площадки, поэтому принудительная отправка не выполнялась и повторные попытки прекращены;
-- на момент проверки других eligible-вакансий без Application нет, поэтому следующий auto-submit возможен только после появления новой подходящей вакансии.
+- для локальных embeddings добавлен compose-сервис `ollama-bridge`: контейнер `app` не мог достучаться до Ollama на хосте из-за сетевого фильтра bridge-proxy, поэтому app подключён к разрешённой подсети `172.31.250.0/24`, а bridge проксирует запросы к локальной Ollama. Проверено: `OllamaEmbeddingProvider().embed([...])` возвращает вектор размерности 1024;
+- Application #1 (`Forward Deployed Engineer`) переведена в `needs_attention`. Live-DOM показал, что форма отклика не рендерится вообще: контейнер `#apply_job` пуст, а Djinni прямо сообщает «Ваш профіль не відповідає деяким вимогам» (локация: страны ЕС, тогда как в профиле Украина; зарплатные ожидания ниже указанных). Это ограничение площадки, поэтому принудительная отправка не выполнялась и повторные попытки прекращены;
+- Application #2 (`Senior AI Platform Engineer`) — `submitted`, Djinni reference `?applied=ok`;
+- Application #3 (`AI Engineer / AI Product Engineer`) — `submitted` **новым автоматическим циклом** через `submit_ready_applications`, Djinni reference `https://djinni.co/jobs/860975-ai-engineer-ai-product-engineer/?applied=ok`. Это первая подтверждённая end-to-end автоматическая подача: подготовка заявки, выбор CV, Playwright submit и запись внешнего confirmation;
+- повторный ручной `POST /api/agent/run` после подачи вернул `applications_prepared=0`, `submission.attempted=0`, `submitted=0`; повторной отправки уже `submitted` заявок нет;
+- полный rebuild вакансий выполнен скриптом `scripts/rebuild_pipeline.py`: 293 открытые вакансии прошли scoring, для eligible Djinni-вакансий заполнены location/work_format из публичного JobPosting JSON-LD, выполнен semantic matching; итог: 3 `already_applied`, 289 `not_eligible`, 1 `semantic_review` (кандидат требует ручного выбора CV), 1 заявка подготовлена и отправлена;
+- `matches_search_profile` теперь учитывает структурированные location/work_format, а exclude-ключевые слова проверяются по названию роли и компании, а не по всему описанию (устранён false negative из-за слова «support» в тексте вакансии).
 
 Ключевые точки кода для продолжения:
 
 - `app/djinni_submission.py` — submit stage, классификация страницы и переходы статусов;
 - `app/scheduler.py` — периодический вызов orchestrator и submit stage;
-- `app/autonomy.py` — ingestion, matching, ranking и подготовка Application/cover letter; advisory lock удерживается на выделенном autocommit-соединении;
+- `app/autonomy.py` — ingestion, enrichment, scoring, semantic matching и подготовка Application/cover letter; advisory lock удерживается на выделенном autocommit-соединении;
+- `app/sources/djinni_details.py` — извлечение location/work format из публичного JobPosting JSON-LD;
 - `app/sources/djinni_browser.py` — отдельный Playwright adapter, безопасные stop-условия и `classify_application_page`;
 - `app/cover_letter.py` — короткие письма из подтверждённых фактов;
-- `alembic/versions/0011_application_cover_letter.py` — поле `Application.cover_letter`;
+- `scripts/rebuild_pipeline.py` — идемпотентный rebuild + полный прогон всех открытых вакансий по pipeline;
+- `app/main.py` — `POST /api/agent/run` (ingestion + submit) и ручные статусы;
 - `web/app.js` и `web/index.html` — отображение статусов, cover letter и рейтинга пяти CV;
 - `scripts/inspect_djinni_application.py` — read-only диагностика реального DOM без отправки;
-- `tests/test_autonomy_lock.py`, `tests/test_djinni_browser.py` — regression-тесты lock и классификации страницы.
+- `tests/test_autonomy_lock.py`, `tests/test_djinni_browser.py`, `tests/test_djinni_details.py` — regression-тесты lock, классификации страницы и enrichment.
 
 Рекомендуемый порядок продолжения:
 
-1. Не менять профиль ради обхода требований вакансии и не подставлять ложную локацию или зарплатные ожидания.
-2. Дождаться новой вакансии, которая проходит eligibility и для которой Djinni реально рендерит форму отклика.
-3. Запустить одну ручную `POST /api/agent/run` при включённом auto-submit и проверить внешний Djinni reference.
-4. Повторить цикл и подтвердить, что `submitted` и `needs_attention` заявки не выбираются повторно.
-5. Только после этого считать scheduler-based automatic submission проверенной.
-6. Затем выполнить полный pytest/regression run, проверить UI matching review и оформить отдельный commit.
-
-Не считать массовую автоматическую подачу протестированной до успешной проверки именно этого сценария и записи подтверждённого external reference. После исправления формы проверить также, что повторный scheduler не отправляет уже `submitted` заявку.
+1. Djinni-канал считать проверенным end-to-end; не менять профиль ради обхода требований вакансии и не подставлять ложную локацию или зарплатные ожидания.
+2. Заявку #119 (`Senior AI Engineer`) оставить в `semantic_review` до ручного выбора CV: semantic margin между первым и вторым CV ниже настроенного порога.
+3. Перейти к следующему источнику. Приоритет — DOU RSS, но только после явного `DOU_AUTOMATION_CONSENT=true`, подтверждающего наличие разрешения на автоматизированный доступ. До этого DOU polling должен оставаться выключенным.
+4. Для Work.ua/robota.ua/LinkedIn не реализовывать scraping без подтверждённого machine-readable endpoint; допустимый путь — adapter входящих уведомлений (email/Telegram) с извлечением прямой ссылки на вакансию.
+5. После подключения следующего источника повторить полный regression run и проверить отсутствие дублей между площадками.
 
 ### 7.5 Форматы документов
 

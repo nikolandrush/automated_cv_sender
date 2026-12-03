@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     dou_automation_consent: bool = False
     local_llm_enabled: bool = False
     local_llm_base_url: str = "http://127.0.0.1:11434"
+    local_llm_allow_private_network: bool = False
     local_llm_model: str = "qwen2.5:3b"
     local_llm_timeout_seconds: float = 30.0
     embedding_model: str = "mxbai-embed-large"

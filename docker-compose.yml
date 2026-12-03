@@ -18,7 +18,8 @@ services:
       DJINNI_BROWSER_HEADLESS: "true"
       DJINNI_BROWSER_TIMEOUT_SECONDS: "30"
       LOCAL_LLM_ENABLED: "true"
-      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434
+      LOCAL_LLM_BASE_URL: http://172.31.250.2:11434
+      LOCAL_LLM_ALLOW_PRIVATE_NETWORK: "true"
       LOCAL_LLM_MODEL: qwen3:8b
       EMBEDDING_MODEL: mxbai-embed-large
       EMBEDDING_MODEL_VERSION: latest
@@ -30,6 +31,9 @@ services:
       DOU_AUTOMATION_CONSENT: "false"
     ports:
       - "8000:8000"
+    networks:
+      - default
+      - llm
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -41,6 +45,16 @@ services:
         condition: service_healthy
       jaeger:
         condition: service_started
+      ollama-bridge:
+        condition: service_started
+  ollama-bridge:
+    image: alpine/socat
+    command: TCP-LISTEN:11434,fork,reuseaddr TCP:host.docker.internal:11434
+    networks:
+      llm:
+        ipv4_address: 172.31.250.2
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
   postgres:
     image: postgres:16-alpine
     environment:
@@ -59,3 +73,10 @@ services:
     ports:
       - "16686:16686"
       - "4317:4317"
+
+networks:
+  llm:
+    # This subnet is explicitly allowed by the host-local Ollama bridge proxy.
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

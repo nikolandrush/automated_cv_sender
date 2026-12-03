@@ -59,7 +59,7 @@ ROLE_RESUME_SLUGS = {
 }
 
 JOB_SOURCES = [
-    ("Djinni", "https://djinni.co", 1),
+    ("Djinni", "https://djinni.co/jobs/rss/", 1),
     ("DOU", "https://jobs.dou.ua", 1),
     ("LinkedIn", "https://www.linkedin.com/jobs", 1),
     ("robota.ua", "https://robota.ua", 2),

@@ -7,17 +7,18 @@ an unavailable adapter as a successful submission.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.cover_letter import build_cover_letter
 from app.db import engine
 from app.ingestion import PostingIdentityConflict, ingest_posting
-from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile
+from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
 from app.resume_generator import AdaptedResumeProvider
 from app.scoring import matches_search_profile, score_vacancy
 from app.semantic_matching import match_vacancy
+from app.sources.djinni_details import fetch_job_details
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
 
@@ -56,41 +57,81 @@ class AgentOrchestrator:
     def __init__(self, db: Session, policy: ActionPolicy | None = None) -> None:
         self.db = db
         self.policy = policy or ActionPolicy()
+        self._pending_notifications: set[str] = set()
 
     def _notify_once(self, kind: str, title: str, body: str) -> None:
         dedupe_key = f"{kind}:{title}"
+        if dedupe_key in self._pending_notifications:
+            return
         existing = self.db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key))
+        self._pending_notifications.add(dedupe_key)
         if existing is None:
             self.db.add(Notification(kind=kind, dedupe_key=dedupe_key, title=title, body=body))
 
-    def _prepare_application(self, posting, vacancy) -> bool:
-        """Persist one evidence-backed draft application for a newly discovered posting."""
+    def _enrich_vacancy(self, posting, vacancy, *, notify: bool = True) -> bool:
+        """Fill missing structured location/work format from the public job page."""
+        if vacancy.location and vacancy.work_format:
+            return False
+        if (posting.platform or "").casefold() != "djinni":
+            return False
+        url = posting.application_url or posting.posting_url
+        if not url:
+            return False
+        try:
+            details = fetch_job_details(url)
+        except Exception as exc:  # noqa: BLE001 - enrichment must not stop the cycle
+            if notify:
+                self._notify_once("vacancy_details_failed", f"Vacancy details unavailable: {vacancy.role_title}", f"Could not read public Djinni job details: {exc}")
+            return False
+        changed = False
+        if not vacancy.location and details.location:
+            vacancy.location = details.location
+            changed = True
+        if not vacancy.work_format and details.work_format:
+            vacancy.work_format = details.work_format
+            changed = True
+        if changed:
+            self.db.commit()
+        return changed
+
+    def _prepare_application(self, posting, vacancy, *, notify: bool = True) -> str:
+        """Run one vacancy through scoring, CV matching and application preparation.
+
+        Returns a short outcome label so a full rebuild can report every stage
+        instead of silently skipping most of the imported vacancies.
+        """
         if vacancy is None or posting is None:
-            return False
-        existing = self.db.scalar(select(Application).where(Application.posting_id == posting.id))
+            return "no_posting"
+        existing = self.db.scalar(select(Application).where(or_(Application.posting_id == posting.id, Application.vacancy_id == vacancy.id)))
         if existing is not None:
-            return False
+            return "already_applied"
         profiles = list(self.db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived").order_by(ResumeProfile.id)))
         roles = list(self.db.scalars(select(RoleProfile).where(RoleProfile.enabled.is_(True))))
         search_profiles = list(self.db.scalars(select(SearchProfile).where(SearchProfile.enabled.is_(True))))
         facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
         score = score_vacancy(vacancy, roles, profiles, facts)
+        if not score.eligible:
+            if notify:
+                platform = next((item.platform for item in vacancy.postings if item.platform), "source")
+                self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+            return "not_eligible"
+        # Structured details are only fetched for vacancies that already pass the
+        # evidence-based prefilter, which keeps public-page requests bounded.
+        self._enrich_vacancy(posting, vacancy, notify=notify)
         matching_search = [item for item in search_profiles if matches_search_profile(vacancy, item) and score.score >= item.min_score]
         if search_profiles and not matching_search:
-            return False
-        if not score.eligible:
-            platform = next((item.platform for item in vacancy.postings if item.platform), "source")
-            self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
-            return False
+            return "no_search_profile"
         matching = match_vacancy(self.db, vacancy)
         if matching.get("status") != "MATCHED":
-            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
-            return False
+            if notify:
+                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
+            return "semantic_review"
         selected_id = matching.get("selected_resume_profile_id")
         profile = next((item for item in profiles if item.id == selected_id), None)
         if profile is None:
-            self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "Semantic matching did not return a valid selected CV; no application was created.")
-            return False
+            if notify:
+                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "Semantic matching did not return a valid selected CV; no application was created.")
+            return "no_resume"
         result = AdaptedResumeProvider().generate(profile, vacancy, facts)
         latest = self.db.scalar(select(func.max(ResumeVersion.version_number)).where(ResumeVersion.resume_profile_id == profile.id)) or 0
         version = ResumeVersion(resume_profile_id=profile.id, vacancy_id=vacancy.id, version_number=latest + 1, content=result.content, generation_method=result.generation_method, gap_analysis=result.gap_analysis, used_fact_ids=result.used_fact_ids)
@@ -100,9 +141,29 @@ class AgentOrchestrator:
         letter = build_cover_letter(vacancy, profile, facts)
         application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status="ready_for_submission", cover_letter=letter, notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated {platform} flow.")
         self.db.add(application)
-        self.db.flush()
-        self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} has no connected submission API/session, so the agent did not claim successful submission.")
-        return True
+        self.db.commit()
+        if notify:
+            self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} submission is handled by the authenticated submit stage.")
+        return "prepared"
+
+    def process_open_vacancies(self) -> dict[str, int | str]:
+        """Run every open vacancy through the full scoring/matching pipeline.
+
+        This is used by the rebuild script and is idempotent: a vacancy that
+        already has any Application is never prepared twice.
+        """
+        outcomes: dict[str, int] = {}
+        vacancies = list(self.db.scalars(select(Vacancy).where(Vacancy.status == "open").order_by(Vacancy.id)))
+        for vacancy in vacancies:
+            posting = next((item for item in vacancy.postings if item.status == "confirmed"), None)
+            if posting is None and vacancy.postings:
+                posting = vacancy.postings[0]
+            outcome = self._prepare_application(posting, vacancy, notify=False)
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+        report: dict[str, int | str] = {"vacancies_processed": len(vacancies)}
+        for key, value in sorted(outcomes.items()):
+            report[f"outcome_{key}"] = value
+        return report
 
     def run_once(self) -> dict[str, int | str]:
         """Run one cycle under a lock held on a dedicated database connection.
@@ -138,6 +199,7 @@ class AgentOrchestrator:
         summary: dict[str, int | str] = {"sources_checked": 0, "adapters_available": 0, "postings_seen": 0, "postings_ingested": 0, "applications_prepared": 0, "notifications_created": 0}
         try:
             sources = list(self.db.scalars(select(JobSource).where(JobSource.enabled.is_(True)).order_by(JobSource.priority, JobSource.name)))
+            processed_feeds: set[str] = set()
             for source in sources:
                 summary["sources_checked"] = int(summary["sources_checked"]) + 1
                 if source.collection_method == "manual":
@@ -148,11 +210,18 @@ class AgentOrchestrator:
                     continue
                 source_name = source.name.casefold()
                 adapter = None
+                feed_url = (source.base_url or "").strip()
                 if source.collection_method == "rss" and source_name == "dou":
-                    adapter = DOUAdapter(feed_url=source.base_url or DOUAdapter().feed_url)
+                    feed_url = feed_url or DOUAdapter().feed_url
+                    adapter = DOUAdapter(feed_url=feed_url)
                 elif source.collection_method == "rss" and source_name == "djinni":
-                    adapter = DjinniAdapter(feed_url=source.base_url or DjinniAdapter().feed_url)
+                    if "/rss" not in feed_url.casefold():
+                        feed_url = DjinniAdapter().feed_url
+                    adapter = DjinniAdapter(feed_url=feed_url)
                 if adapter is not None:
+                    if feed_url in processed_feeds:
+                        continue
+                    processed_feeds.add(feed_url)
                     summary["adapters_available"] = int(summary["adapters_available"]) + 1
                     try:
                         for parsed in adapter.parse_many(adapter.fetch(), source.base_url):
@@ -160,7 +229,7 @@ class AgentOrchestrator:
                             try:
                                 _vacancy, _posting, _match_type, _warning = ingest_posting(parsed, self.db)
                                 summary["postings_ingested"] = int(summary["postings_ingested"]) + 1
-                                if self._prepare_application(_posting, _vacancy):
+                                if self._prepare_application(_posting, _vacancy) == "prepared":
                                     summary["applications_prepared"] = int(summary.get("applications_prepared", 0)) + 1
                             except PostingIdentityConflict as exc:
                                 self._notify_once("posting_identity_conflict", "DOU posting identity conflict", str(exc))

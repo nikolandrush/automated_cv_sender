@@ -117,7 +117,7 @@ class PostgresVectorStore:
 def _validate_loopback(url: str) -> str:
     from app.local_model import validate_local_endpoint
 
-    return validate_local_endpoint(url)
+    return validate_local_endpoint(url, allow_private=settings.local_llm_allow_private_network)
 
 
 def _terms(text: str) -> set[str]:

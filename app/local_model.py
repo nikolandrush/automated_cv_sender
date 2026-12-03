@@ -10,12 +10,14 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.config import settings
+
 
 class LocalModelConfigurationError(ValueError):
     pass
 
 
-def validate_local_endpoint(base_url: str) -> str:
+def validate_local_endpoint(base_url: str, *, allow_private: bool = False) -> str:
     parsed = urlparse(base_url)
     if parsed.scheme != "http" or parsed.hostname is None:
         raise LocalModelConfigurationError("Local model endpoint must be an http loopback URL")
@@ -23,11 +25,13 @@ def validate_local_endpoint(base_url: str) -> str:
     is_loopback = host == "localhost"
     if not is_loopback:
         try:
-            is_loopback = ip_address(host).is_loopback
+            address = ip_address(host)
         except ValueError:
-            is_loopback = False
+            address = None
+        if address is not None:
+            is_loopback = address.is_loopback or (allow_private and address.is_private)
     if not is_loopback:
-        raise LocalModelConfigurationError("Local model endpoint must resolve to localhost or a loopback IP")
+        raise LocalModelConfigurationError("Local model endpoint must resolve to localhost, a loopback IP or an explicitly allowed private address")
     return base_url.rstrip("/")
 
 
@@ -41,7 +45,7 @@ class OllamaProvider:
     name = "ollama_local"
 
     def __init__(self, base_url: str, model: str, timeout_seconds: float = 30.0) -> None:
-        self.base_url = validate_local_endpoint(base_url)
+        self.base_url = validate_local_endpoint(base_url, allow_private=settings.local_llm_allow_private_network)
         self.model = model
         self.timeout_seconds = timeout_seconds
 
