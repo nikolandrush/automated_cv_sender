@@ -10,6 +10,7 @@ from app.db import Base
 class ApplicationStatus(StrEnum):
     DRAFT = "draft"
     READY_FOR_SUBMISSION = "ready_for_submission"
+    NEEDS_ATTENTION = "needs_attention"
     SUBMITTED = "submitted"
     FOLLOW_UP = "follow_up"
     INTERVIEW = "interview"

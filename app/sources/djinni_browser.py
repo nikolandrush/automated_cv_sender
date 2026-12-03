@@ -32,6 +32,44 @@ class DjinniSubmissionError(DjinniBrowserError):
     """A submission could not be safely completed."""
 
 
+class DjinniNotEligible(DjinniBrowserError):
+    """Djinni hides the apply form because the candidate profile does not match."""
+
+
+class DjinniAlreadyApplied(DjinniBrowserError):
+    """Djinni reports that this candidate already applied to the vacancy."""
+
+
+ALREADY_APPLIED_MARKERS = (
+    "ви вже відгукнулись",
+    "вы уже откликнулись",
+    "you have already applied",
+    "already applied",
+)
+INELIGIBLE_MARKERS = (
+    "не відповідає деяким вимогам",
+    "не відповідають вимогам",
+    "does not match",
+    "doesn't match",
+    "not eligible",
+)
+
+
+def classify_application_page(body_text: str, *, apply_container_present: bool, apply_container_empty: bool) -> str:
+    """Classify why the apply form is missing without guessing.
+
+    Returns ``already_applied``, ``not_eligible`` or ``unknown``. A non-empty
+    apply container means the form is rendered and must not be classified as a
+    block, even when the page also contains generic matching text.
+    """
+    text = " ".join(body_text.split()).casefold()
+    if any(marker in text for marker in ALREADY_APPLIED_MARKERS):
+        return "already_applied"
+    if apply_container_present and apply_container_empty and any(marker in text for marker in INELIGIBLE_MARKERS):
+        return "not_eligible"
+    return "unknown"
+
+
 @dataclass(frozen=True)
 class DjinniBrowserConfig:
     base_url: str = "https://djinni.co"

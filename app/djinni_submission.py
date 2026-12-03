@@ -11,7 +11,15 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Application, ApplicationStatusHistory, ResumeProfile, ResumeVersion
-from app.sources.djinni_browser import DjinniAutomationBlocked, DjinniBrowserAdapter, DjinniBrowserConfig, DjinniBrowserError
+from app.sources.djinni_browser import (
+    DjinniAlreadyApplied,
+    DjinniAutomationBlocked,
+    DjinniBrowserAdapter,
+    DjinniBrowserConfig,
+    DjinniBrowserError,
+    DjinniNotEligible,
+    classify_application_page,
+)
 
 
 PROFILE_FILES = {
@@ -47,14 +55,34 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
     )
     async with DjinniBrowserAdapter(config) as adapter:
         page = await adapter._page(application.submission_url)
+
+        apply_container = page.locator("#apply_job")
+        container_present = await apply_container.count() > 0
+        container_empty = container_present and not (await apply_container.inner_text()).strip()
+        verdict = classify_application_page(
+            await page.locator("body").inner_text(),
+            apply_container_present=container_present,
+            apply_container_empty=container_empty,
+        )
+        if verdict == "already_applied":
+            raise DjinniAlreadyApplied("Djinni reports that this candidate already applied; no second submission was attempted")
+        if verdict == "not_eligible":
+            raise DjinniNotEligible(
+                "Djinni hides the apply form because the candidate profile does not meet the employer requirements "
+                "(for example location or salary expectations); no submission was attempted"
+            )
+
         opener = page.get_by_text("Відгукнутися", exact=False).first
         if await opener.count() and await opener.is_visible():
             await opener.click()
             await page.wait_for_timeout(300)
         form = page.locator("form").first
-        message = form.locator("textarea[name='message'], textarea[name='cover_letter']").first
+        message = page.locator(
+            "#apply_job textarea[name='message'], #apply_job textarea[name='cover_letter'], "
+            "form textarea[name='message'], form textarea[name='cover_letter']"
+        ).first
         if not await message.count():
-            raise DjinniBrowserError("Djinni application message field was not found")
+            raise DjinniBrowserError("Djinni application message field was not found; the apply form did not render")
         await message.fill(application.cover_letter or "")
         cv_select = form.locator("select[name='cv_file_upload_id']").first
         if await cv_select.count():
@@ -89,6 +117,14 @@ async def submit_ready_applications(db: Session) -> dict[str, int]:
             db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=f"Djinni automatic submission confirmed: {outcome['reference']}"))
             db.commit()
             result["submitted"] += 1
+        except (DjinniNotEligible, DjinniAlreadyApplied) as exc:
+            db.rollback()
+            previous = application.status
+            application.status = "needs_attention"
+            db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=f"Djinni automatic submission requires attention: {exc}"))
+            db.commit()
+            result["blocked"] += 1
+            break
         except (DjinniAutomationBlocked, DjinniBrowserError) as exc:
             db.rollback()
             result["blocked"] += 1

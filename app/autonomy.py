@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.cover_letter import build_cover_letter
+from app.db import engine
 from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile
 from app.resume_generator import AdaptedResumeProvider
@@ -19,6 +20,9 @@ from app.scoring import matches_search_profile, score_vacancy
 from app.semantic_matching import match_vacancy
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
+
+
+AUTONOMOUS_LOCK_KEY = 73194201
 
 
 @dataclass(frozen=True)
@@ -101,9 +105,27 @@ class AgentOrchestrator:
         return True
 
     def run_once(self) -> dict[str, int | str]:
-        locked = bool(self.db.scalar(select(text("pg_try_advisory_lock(73194201)"))))
-        if not locked:
-            return {"status": "skipped", "reason": "another autonomous cycle is already running"}
+        """Run one cycle under a lock held on a dedicated database connection.
+
+        A session-level advisory lock belongs to one physical connection. SQLAlchemy
+        sessions return that connection to the pool on commit(), so unlocking through
+        ``self.db`` could release the lock on a different connection. Keeping a
+        dedicated autocommit connection for the whole cycle guarantees that the same
+        connection acquires and releases the lock.
+        """
+        lock_conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+        try:
+            locked = bool(lock_conn.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": AUTONOMOUS_LOCK_KEY}))
+            if not locked:
+                return {"status": "skipped", "reason": "another autonomous cycle is already running"}
+            try:
+                return self._run_locked()
+            finally:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": AUTONOMOUS_LOCK_KEY})
+        finally:
+            lock_conn.close()
+
+    def _run_locked(self) -> dict[str, int | str]:
         interrupted = list(self.db.scalars(select(AgentRun).where(AgentRun.status == "running")))
         for previous in interrupted:
             previous.status = "failed"
@@ -158,8 +180,6 @@ class AgentOrchestrator:
             run.summary = summary
             run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
             self.db.commit()
-            self.db.execute(text("SELECT pg_advisory_unlock(73194201)"))
-            self.db.commit()
             return summary
         except Exception as exc:
             self.db.rollback()
@@ -167,8 +187,6 @@ class AgentOrchestrator:
             run.error = str(exc)
             run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
             self.db.add(run)
-            self.db.commit()
-            self.db.execute(text("SELECT pg_advisory_unlock(73194201)"))
             self.db.commit()
             raise
 

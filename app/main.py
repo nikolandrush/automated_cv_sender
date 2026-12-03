@@ -686,7 +686,7 @@ async def confirm_posting(posting_id: int, db: Session = Depends(get_db)) -> Vac
 
 @app.patch("/api/applications/{application_id}/status", response_model=ApplicationRead)
 async def update_application_status(application_id: int, payload: ApplicationStatusUpdate, db: Session = Depends(get_db)) -> Application:
-    allowed = {"draft", "ready_for_submission", "submitted", "follow_up", "interview", "offer", "rejected", "withdrawn"}
+    allowed = {"draft", "ready_for_submission", "needs_attention", "submitted", "follow_up", "interview", "offer", "rejected", "withdrawn"}
     if payload.status not in allowed:
         raise HTTPException(422, "Unsupported application status")
     application = db.get(Application, application_id)
@@ -711,8 +711,8 @@ async def confirm_submission(application_id: int, submission_reference: str, db:
         raise HTTPException(404, "Application not found")
     if application.status == "submitted":
         return application
-    if application.status not in {"draft", "ready_for_submission"}:
-        raise HTTPException(422, "Only draft or ready_for_submission applications can be confirmed")
+    if application.status not in {"draft", "ready_for_submission", "needs_attention"}:
+        raise HTTPException(422, "Only draft, ready_for_submission or needs_attention applications can be confirmed")
     previous = application.status
     application.status = "submitted"
     application.submission_reference = submission_reference

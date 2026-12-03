@@ -52,7 +52,7 @@
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
 | Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling защищён явным consent guard | Проверить Djinni ingestion на PostgreSQL и реализовать authenticated submit adapter |
-| Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true` | Текущая первая автоматическая попытка по Application #1 остановлена безопасно: на форме не найдено поле сообщения; селекторы формы нужно уточнить. Application #2 ранее подтверждена Djinni как отправленная |
+| Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true`. Неподходящие вакансии и уже поданные заявки переводятся в `needs_attention` и больше не повторяются | Application #1 остановлена безопасно: Djinni не рендерит форму из-за несоответствия профиля требованиям вакансии (локация/зарплата), а не из-за селекторов. Application #2 ранее подтверждена Djinni как отправленная |
 | Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
 | Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
 | Google Calendar | Есть `CalendarProvider` contract и planner rules | OAuth credentials и реальный Google Calendar provider не подключены |
@@ -565,7 +565,7 @@ Ollama не должна использовать профиль или cookies 
 3. Scheduler и `POST /api/agent/run` вызывают `submit_ready_applications()` только при включённых `AUTONOMOUS_AUTO_SUBMIT` и `DJINNI_BROWSER_ENABLED`.
 4. Для каждой заявки выбирается CV по сохранённому `resume_version_id` и маппингу профиля на загруженный Djinni PDF. Fallback на первый CV не допускается.
 5. Adapter открывает вакансию в отдельном Playwright profile, раскрывает форму, заполняет сообщение и выбирает соответствующий CV. Статус `submitted` и внешний URL записываются только после проверяемого подтверждения Djinni (`applied=ok` или явный confirmation marker).
-6. При ошибке формы, CAPTCHA/MFA, отсутствии авторизации или недоступном компоненте заявка не отправляется; в `ApplicationStatusHistory` сохраняется причина, а цикл останавливается на этой заявке.
+6. При ошибке формы, CAPTCHA/MFA, отсутствии авторизации или недоступном компоненте заявка не отправляется; в `ApplicationStatusHistory` сохраняется причина, а цикл останавливается на этой заявке. Если Djinni сообщает, что профиль не соответствует требованиям, или заявка уже была подана, Application переводится в `needs_attention` и повторно не выбирается.
 
 Текущий факт runtime-проверки на 2026-12-03:
 
@@ -573,24 +573,27 @@ Ollama не должна использовать профиль или cookies 
 - Alembic migration `0011_application_cover_letter` применена;
 - контейнер app работает на `8000`, PostgreSQL и Jaeger запущены;
 - Application #2 (`Senior AI Platform Engineer`) имеет подтверждённый статус `submitted` и Djinni reference `?applied=ok`;
-- Application #1 (`Forward Deployed Engineer`) остаётся `ready_for_submission`: первая автоматическая попытка остановилась до отправки, потому что текущая форма не показала ожидаемое textarea-поле. Следующий агент должен сначала исследовать фактический DOM этой формы, исправить селекторы и повторить только одну контролируемую заявку.
+- Application #1 (`Forward Deployed Engineer`) переведена в `needs_attention`. Live-DOM показал, что форма отклика не рендерится вообще: контейнер `#apply_job` пуст, а Djinni прямо сообщает «Ваш профіль не відповідає деяким вимогам» (локация: страны ЕС, тогда как в профиле Украина; зарплатные ожидания ниже указанных). Это не ошибка селекторов, а ограничение площадки, поэтому принудительная отправка не выполнялась и повторные попытки прекращены;
+- на момент проверки других eligible-вакансий без Application нет, поэтому следующий auto-submit возможен только после появления новой подходящей вакансии.
 
 Ключевые точки кода для продолжения:
 
-- `app/djinni_submission.py` — submit stage и переходы статусов;
+- `app/djinni_submission.py` — submit stage, классификация страницы и переходы статусов;
 - `app/scheduler.py` — периодический вызов orchestrator и submit stage;
-- `app/autonomy.py` — ingestion, matching, ranking и подготовка Application/cover letter;
-- `app/sources/djinni_browser.py` — отдельный Playwright adapter и безопасные stop-условия;
+- `app/autonomy.py` — ingestion, matching, ranking и подготовка Application/cover letter; advisory lock удерживается на выделенном autocommit-соединении;
+- `app/sources/djinni_browser.py` — отдельный Playwright adapter, безопасные stop-условия и `classify_application_page`;
 - `app/cover_letter.py` — короткие письма из подтверждённых фактов;
 - `alembic/versions/0011_application_cover_letter.py` — поле `Application.cover_letter`;
-- `web/app.js` и `web/index.html` — отображение статусов, cover letter и рейтинга пяти CV.
+- `web/app.js` и `web/index.html` — отображение статусов, cover letter и рейтинга пяти CV;
+- `scripts/inspect_djinni_application.py` — read-only диагностика реального DOM без отправки;
+- `tests/test_autonomy_lock.py`, `tests/test_djinni_browser.py` — regression-тесты lock и классификации страницы.
 
 Рекомендуемый порядок продолжения:
 
-1. Исследовать DOM формы Application #1 в выделенном Playwright profile, не используя основной Chrome и не извлекая cookies.
-2. Исправить только селекторы submit form и добавить regression mock/fixture-тест.
-3. Запустить один ручной `POST /api/agent/run` при включённом auto-submit и проверить внешний Djinni reference.
-4. Повторить цикл и подтвердить, что `submitted` заявки не выбираются повторно.
+1. Не менять профиль ради обхода требований вакансии и не подставлять ложную локацию или зарплатные ожидания.
+2. Дождаться новой вакансии, которая проходит eligibility и для которой Djinni реально рендерит форму отклика.
+3. Запустить одну ручную `POST /api/agent/run` при включённом auto-submit и проверить внешний Djinni reference.
+4. Повторить цикл и подтвердить, что `submitted` и `needs_attention` заявки не выбираются повторно.
 5. Только после этого считать scheduler-based automatic submission проверенной.
 6. Затем выполнить полный pytest/regression run, проверить UI matching review и оформить отдельный commit.
 

@@ -1,6 +1,6 @@
 import pytest
 
-from app.sources.djinni_browser import DjinniBrowserConfig, DjinniBrowserError, DjinniSubmissionError, posting_from_payload
+from app.sources.djinni_browser import DjinniBrowserConfig, DjinniBrowserError, DjinniSubmissionError, classify_application_page, posting_from_payload
 
 
 def test_browser_payload_uses_existing_ingestion_contract() -> None:
@@ -23,3 +23,28 @@ def test_browser_config_never_defaults_to_main_chrome_profile() -> None:
 def test_submit_requires_explicit_confirmation() -> None:
     with pytest.raises(DjinniSubmissionError, match="confirmation"):
         raise DjinniSubmissionError("Explicit confirmation is required before submitting")
+
+
+def test_classify_already_applied() -> None:
+    assert classify_application_page(
+        "Ви вже відгукнулись на цю вакансію. Відкрити діалог",
+        apply_container_present=True,
+        apply_container_empty=True,
+    ) == "already_applied"
+
+
+def test_classify_not_eligible_when_apply_container_is_empty() -> None:
+    assert classify_application_page(
+        "Ваш профіль не відповідає деяким вимогам, вказаним компанією",
+        apply_container_present=True,
+        apply_container_empty=True,
+    ) == "not_eligible"
+
+
+def test_classify_does_not_block_when_apply_form_is_rendered() -> None:
+    assert classify_application_page(
+        "Ваш профіль не відповідає деяким вимогам",
+        apply_container_present=True,
+        apply_container_empty=False,
+    ) == "unknown"
+
