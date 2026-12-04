@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     autonomous_agent_enabled: bool = False
     autonomous_poll_interval_minutes: int = 45
     autonomous_auto_submit: bool = True
+    # Applications scoring at or above this threshold are submitted
+    # automatically; lower-scoring suitable vacancies are drafted and sent to
+    # Telegram for manual review.
+    autonomous_auto_submit_min_score: int = 80
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
     dou_automation_consent: bool = False
     local_llm_enabled: bool = False
     local_llm_base_url: str = "http://127.0.0.1:11434"
@@ -26,6 +33,7 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = 300.0
     semantic_match_min_score: float = 0.50
     semantic_match_min_margin: float = 0.05
+    semantic_match_min_technical: float = 0.55
     djinni_browser_enabled: bool = False
     djinni_browser_base_url: str = "https://djinni.co"
     djinni_browser_profile_dir: str = ".runtime/djinni-playwright-profile"

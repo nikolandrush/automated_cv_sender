@@ -19,11 +19,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import CandidateFact, EmbeddingCache, ResumeProfile, RoleProfile, SemanticMatch, Vacancy
-from app.normalization import normalize_text
+from app.normalization import contains_term, normalize_text
+from app.requirements import extract_required_terms, extract_terms
 
 
-TERM_RE = re.compile(r"\b(?:python|sql|postgresql|fastapi|docker|kubernetes|pytorch|tensorflow|langchain|langgraph|rag|nlp|llm|openai|ollama|qdrant|pgvector|aws|gcp|azure|kafka|airflow|pandas|numpy|scikit-learn|transformers|spacy|go|golang|java|react|typescript|node\.js|spark|graphql|mcp|a2a|embeddings?|retrieval|search|agents?)\b", re.I)
-REQUIRED_RE = re.compile(r"(?:required|must have|must|required qualifications|mandatory|обов'язково|обов’язково|вимоги)", re.I)
 SECTION_RE = re.compile(r"^(?:#{1,6}\s+|(?:key responsibilities|responsibilities|requirements|required qualifications|must have|nice to have|skills|technical skills)\s*:?$)", re.I)
 
 
@@ -121,7 +120,7 @@ def _validate_loopback(url: str) -> str:
 
 
 def _terms(text: str) -> set[str]:
-    return {normalize_text(match.group(0)) for match in TERM_RE.finditer(text or "")}
+    return extract_terms(text)
 
 
 def _split_sections(text: str, default: str) -> list[tuple[str, str]]:
@@ -168,13 +167,10 @@ def fact_chunks(facts: list[CandidateFact]) -> list[ContextChunk]:
 
 def extract_requirements(vacancy: Vacancy) -> dict[str, object]:
     description = vacancy.description or ""
-    required_terms = set()
-    for section, text in _split_sections(description, "description"):
-        if REQUIRED_RE.search(section) or REQUIRED_RE.search(text[:180]):
-            required_terms |= _terms(text)
+    required_terms = extract_required_terms(description)
     return {
         "required_terms": sorted(required_terms),
-        "all_terms": sorted(_terms(f"{vacancy.role_title} {description}")),
+        "all_terms": sorted(extract_terms(f"{vacancy.role_title} {description}")),
         "location": getattr(vacancy, "location", None),
         "work_format": getattr(vacancy, "work_format", None),
         "hard_constraints": [item for item in (getattr(vacancy, "location", None), getattr(vacancy, "work_format", None)) if item],
@@ -196,11 +192,14 @@ def _role_score(vacancy: Vacancy, profile: ResumeProfile, roles: list[RoleProfil
     for role in roles:
         names = [role.canonical_title, *(role.aliases or [])]
         role_tokens = set(normalize_text(role.canonical_title).split()) - generic
-        direct = any(normalize_text(name) in title or title in normalize_text(name) for name in names)
+        direct = any(contains_term(title, normalize_text(name)) or (len(title.split()) >= 2 and contains_term(normalize_text(name), title)) for name in names)
         contextual = bool(role_tokens) and len(role_tokens & set(title.split())) >= 1
         if direct or contextual:
             compatible.append(role.canonical_title)
-            if role.associated_resume_profile_id == profile.id:
+            # Explicit association only counts for a direct title match. A
+            # single shared token such as "data" must not make an unrelated CV
+            # the explicit primary match for a Data Analyst vacancy.
+            if direct and role.associated_resume_profile_id == profile.id:
                 explicit = True
     if explicit:
         return 1.0, compatible
@@ -273,11 +272,32 @@ def match_vacancy(db: Session, vacancy: Vacancy, provider: EmbeddingProvider | N
             _persist_match(db, vacancy, profile, provider.metadata, item)
         results.sort(key=lambda item: (item["status"] == "ELIGIBLE", item["score"]), reverse=True)
         top_eligible = [item for item in results if item["status"] == "ELIGIBLE"]
-        confidence = bool(top_eligible) and float(top_eligible[0]["score"]) >= settings.semantic_match_min_score and (len(top_eligible) == 1 or float(top_eligible[0]["score"]) - float(top_eligible[1]["score"]) >= settings.semantic_match_min_margin)
+        # When the vacancy title directly names a configured role, the CV that
+        # is explicitly associated with that role is the intended one. This
+        # removes the need for a wide score margin between five CVs that all
+        # belong to the same candidate.
+        title = normalize_text(vacancy.role_title)
+        direct_profile_ids: set[int] = set()
+        for role in roles:
+            names = [role.canonical_title, *(role.aliases or [])]
+            direct = any(
+                contains_term(title, normalize_text(name))
+                or (len(title.split()) >= 2 and contains_term(normalize_text(name), title))
+                for name in names
+            )
+            if direct and role.associated_resume_profile_id is not None:
+                direct_profile_ids.add(role.associated_resume_profile_id)
+        preferred = [item for item in top_eligible if item["resume_profile_id"] in direct_profile_ids]
+        pool = preferred or top_eligible
+        pool.sort(key=lambda item: item["score"], reverse=True)
+        best = pool[0] if pool else None
+        margin = float(pool[0]["score"]) - float(pool[1]["score"]) if len(pool) > 1 else 1.0
+        technical_ok = bool(best) and float(best["components"]["technical_matching"]) >= settings.semantic_match_min_technical
+        confidence = bool(best) and float(best["score"]) >= settings.semantic_match_min_score and technical_ok and (bool(preferred) or len(pool) == 1 or margin >= settings.semantic_match_min_margin)
         status = "MATCHED" if confidence else "NEEDS_USER_INPUT"
         reason = None if confidence else "No sufficiently confident eligible CV; user selection or review is required"
         db.commit()
-        return {"status": status, "reason": reason, "selected_resume_profile_id": top_eligible[0]["resume_profile_id"] if confidence else None, "model": provider.metadata.__dict__, "requirements": requirements, "ranking": results}
+        return {"status": status, "reason": reason, "selected_resume_profile_id": best["resume_profile_id"] if confidence else None, "model": provider.metadata.__dict__, "requirements": requirements, "ranking": results}
     except Exception as exc:
         db.rollback()
         return {"status": "NEEDS_USER_INPUT", "reason": f"Embedding component unavailable or failed: {exc}", "ranking": [], "model": provider.metadata.__dict__}

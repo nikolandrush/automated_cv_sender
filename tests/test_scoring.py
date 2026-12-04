@@ -22,3 +22,28 @@ def test_scoring_rejects_unknown_professional_direction() -> None:
     result = score_vacancy(vacancy, roles, [], [])
     assert not result.eligible
     assert result.matched_profiles == []
+
+
+def test_preferred_clause_is_not_a_hard_requirement() -> None:
+    vacancy = SimpleNamespace(
+        role_title="Machine Learning Engineer",
+        description="Required skills: Python and AWS. Backend knowledge preferred (Kubernetes, Docker).",
+    )
+    roles = [SimpleNamespace(canonical_title="Machine Learning Engineer", aliases=[], enabled=True)]
+    resumes = [SimpleNamespace(markdown_content="Python and AWS experience")]
+    result = score_vacancy(vacancy, roles, resumes, [])
+    assert "kubernetes" not in result.missing_required_terms
+    assert result.eligible
+
+
+def test_required_csharp_is_detected_beyond_normalization() -> None:
+    vacancy = SimpleNamespace(
+        role_title="Senior AI Engineer",
+        description="Requirements: strong Python and practical C# / .NET experience.",
+    )
+    roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI Engineer"], enabled=True)]
+    resumes = [SimpleNamespace(markdown_content="Python, LLM and RAG experience")]
+    result = score_vacancy(vacancy, roles, resumes, [])
+    assert "c#" in result.missing_required_terms
+    assert ".net" in result.missing_required_terms
+    assert not result.eligible

@@ -21,6 +21,7 @@ from app.semantic_matching import match_vacancy
 from app.sources.djinni_details import fetch_job_details
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
+from app.telegram import build_vacancy_message, send_telegram_message
 
 
 AUTONOMOUS_LOCK_KEY = 73194201
@@ -122,11 +123,19 @@ class AgentOrchestrator:
         if search_profiles and not matching_search:
             return "no_search_profile"
         matching = match_vacancy(self.db, vacancy)
-        if matching.get("status") != "MATCHED":
-            if notify:
-                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
-            return "semantic_review"
-        selected_id = matching.get("selected_resume_profile_id")
+        review_required = matching.get("status") != "MATCHED"
+        if review_required:
+            eligible_ranking = [item for item in matching.get("ranking", []) if item.get("status") == "ELIGIBLE"]
+            if not eligible_ranking:
+                if notify:
+                    self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
+                return "semantic_review"
+            # An eligible vacancy with an uncertain CV choice is still worth a
+            # review draft. Draft applications are never auto-submitted.
+            eligible_ranking.sort(key=lambda item: item["score"], reverse=True)
+            selected_id = eligible_ranking[0]["resume_profile_id"]
+        else:
+            selected_id = matching.get("selected_resume_profile_id")
         profile = next((item for item in profiles if item.id == selected_id), None)
         if profile is None:
             if notify:
@@ -139,9 +148,36 @@ class AgentOrchestrator:
         self.db.flush()
         platform = posting.platform.casefold()
         letter = build_cover_letter(vacancy, profile, facts)
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status="ready_for_submission", cover_letter=letter, notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; submission requires authenticated {platform} flow.")
+        auto_submit_threshold = settings.autonomous_auto_submit_min_score
+        auto_submit = not review_required and score.score >= auto_submit_threshold
+        status = "ready_for_submission" if auto_submit else "draft"
+        if review_required:
+            review_reason = "неуверенный выбор CV (semantic review)"
+        elif not auto_submit:
+            review_reason = f"score {score.score} ниже порога автоотправки {auto_submit_threshold}"
+        else:
+            review_reason = ""
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.commit()
+        if not auto_submit:
+            company = getattr(getattr(vacancy, "company", None), "name", None)
+            message = build_vacancy_message(
+                title=vacancy.role_title,
+                company=company,
+                location=vacancy.location,
+                work_format=vacancy.work_format,
+                score=score.score,
+                threshold=auto_submit_threshold,
+                resume_profile=profile.name,
+                reason=review_reason,
+                url=posting.application_url or posting.posting_url,
+                platform=platform,
+            )
+            send_telegram_message(message)
+            if notify:
+                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", f"Draft application created with suggested CV {profile.name}. {review_reason}. It will not be submitted automatically; review it in the application list and promote it to ready_for_submission to submit.")
+            return "review_draft"
         if notify:
             self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} submission is handled by the authenticated submit stage.")
         return "prepared"
@@ -229,8 +265,11 @@ class AgentOrchestrator:
                             try:
                                 _vacancy, _posting, _match_type, _warning = ingest_posting(parsed, self.db)
                                 summary["postings_ingested"] = int(summary["postings_ingested"]) + 1
-                                if self._prepare_application(_posting, _vacancy) == "prepared":
+                                outcome = self._prepare_application(_posting, _vacancy)
+                                if outcome == "prepared":
                                     summary["applications_prepared"] = int(summary.get("applications_prepared", 0)) + 1
+                                elif outcome == "review_draft":
+                                    summary["review_drafts"] = int(summary.get("review_drafts", 0)) + 1
                             except PostingIdentityConflict as exc:
                                 self._notify_once("posting_identity_conflict", "DOU posting identity conflict", str(exc))
                                 summary["notifications_created"] = int(summary["notifications_created"]) + 1

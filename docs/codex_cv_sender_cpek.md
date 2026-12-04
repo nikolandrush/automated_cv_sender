@@ -78,6 +78,15 @@
 
 Live-ограничение: в текущем sandbox нет доступа к пользовательской почте/Telegram, Work.ua account или внешнему runtime; live feed/API validation не выполнялась.
 
+### Повторный аудит источников (2026-12-04)
+
+- **Djinni**: RSS-лента работает; 592 постинга / 514 вакансий, все `external_job_id` уникальны. Дубликаты заявок на одну вакансию отсутствуют; 4 подтверждённые отправки (#2, #3, #6, #11) отвечают HTTP 200 по сохранённым URL.
+- **DOU**: RSS-лента работает после согласия пользователя; 211 постингов / 210 вакансий, дубликатов нет. Две подходящие заявки (#4, #10) остаются `ready_for_submission`, потому что публичного submit-адаптера у DOU нет.
+- **Work.ua**: `https://www.work.ua/jobs-rss/` и поисковые варианты возвращают HTTP 403 с заголовком `cf-mitigated: challenge` (Cloudflare). Публичный machine-readable feed с хоста приложения недоступен; scraping UI/API не реализован.
+- **robota.ua**: `rss`, `rss/all`, `api/vacancies` и `robots.txt` возвращают Cloudflare challenge (HTTP 403). Подтверждённого machine-readable endpoint нет; scraping не реализован.
+- **LinkedIn**: `robots.txt` и User Agreement прямо запрещают automated access/crawlers без письменного разрешения; approved partner API у пользователя нет. Адаптер не реализован.
+- **Вывод**: кроме Djinni и DOU, безопасно подключаемых источников сейчас нет. Следующий допустимый путь для Work.ua/robota.ua/LinkedIn — adapter входящих уведомлений (email/Telegram) с извлечением прямой ссылки; он требует пользовательских credentials и будет подключаться вместе с Telegram.
+
 Система должна обеспечивать:
 
 1. Учёт вакансий из нескольких источников.
@@ -582,6 +591,16 @@ Ollama не должна использовать профиль или cookies 
 - DOU RSS подключён после явного согласия пользователя: `DOU_AUTOMATION_CONSENT=true`, scheduler каждые 10 минут читает Djinni и DOU (150 постингов за цикл, 2 адаптера). DOU-заголовки разбираются на роль/компанию/локацию/формат, `external_job_id` извлекается из пути URL, HTML описания очищается;
 - по DOU подготовлена Application #4 (`Machine Learning Engineer`, `ready_for_submission`), но submit-адаптера для DOU нет: заявка ожидает ручной отправки и не считается поданной.
 
+Диагностика низкого yield на Djinni (2026-12-04) и исправления:
+
+- точное совпадение с RoleProfile блокировало смежные роли; добавлены `Data Scientist` и `Data Engineer` (спецификация разрешает не ограничиваться точным названием);
+- обязательные термины извлекаются по контексту (`app/requirements.py`): пункты «preferred / nice to have / would be a plus» больше не блокируют вакансию; C#/.NET/Azure/Go и т.п. проверяются по исходному тексту;
+- ключевые слова поисковых профилей сравниваются по границам слов, поэтому `rag` не совпадает с `average`/`storage`;
+- выбор CV приоритизирует CV, привязанное к прямо указанной роли; при неуверенном выборе создаётся `draft`, а не `ready_for_submission`;
+- порог автоотправки настраивается через `AUTONOMOUS_AUTO_SUBMIT_MIN_SCORE` (по умолчанию 80). Вакансии с `score >= порога` и уверенным semantic match отправляются автоматически; подходящие вакансии ниже порога создаются как `draft` и отправляются в Telegram;
+- Telegram-уведомления включаются через `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (канал `@name` или числовой id группы). Если Telegram не настроен, уведомление остаётся в in-app Notification и цикл не прерывается;
+- контролируемый прогон 2026-12-04: отправлены Application #6 (`Data Scientist`) и #11 (`Senior Data Scientist (LLM)`) с подтверждением `?applied=ok`; #7 и #9 переведены Djinni в `needs_attention` из-за несоответствия профиля требованиям площадки.
+
 Ключевые точки кода для продолжения:
 
 - `app/djinni_submission.py` — submit stage, классификация страницы и переходы статусов;
@@ -590,6 +609,8 @@ Ollama не должна использовать профиль или cookies 
 - `app/sources/djinni_details.py` — извлечение location/work format из публичного JobPosting JSON-LD;
 - `app/sources/djinni_browser.py` — отдельный Playwright adapter, безопасные stop-условия и `classify_application_page`;
 - `app/cover_letter.py` — короткие письма из подтверждённых фактов;
+- `app/requirements.py` — контекстное извлечение обязательных терминов: пункты «nice to have / preferred / would be a plus» не считаются обязательными, а C#/.NET/Azure/Go и т.п. распознаются по исходному тексту;
+- `app/telegram.py` — best-effort уведомления в Telegram-канал/группу для вакансий, которые не отправляются автоматически;
 - `scripts/rebuild_pipeline.py` — идемпотентный rebuild + полный прогон всех открытых вакансий по pipeline;
 - `app/main.py` — `POST /api/agent/run` (ingestion + submit) и ручные статусы;
 - `web/app.js` и `web/index.html` — отображение статусов, cover letter и рейтинга пяти CV;

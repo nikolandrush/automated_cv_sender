@@ -11,6 +11,19 @@ def normalize_text(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip()
 
 
+def contains_term(text: str, term: str) -> bool:
+    """Whole-word/phrase containment for normalized text.
+
+    Naive substring checks made short keywords match inside unrelated words
+    (``rag`` inside ``average`` and ``storage``), which produced false search
+    profile matches. Normalized text is space separated, so a word-boundary
+    pattern is sufficient.
+    """
+    if not text or not term:
+        return False
+    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text) is not None
+
+
 def role_similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, normalize_text(left), normalize_text(right)).ratio()
 

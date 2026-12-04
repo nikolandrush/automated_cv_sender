@@ -38,6 +38,8 @@ ROLE_PROFILES = [
     ("AI Inference Engineer", [], 2),
     ("Forward Deployed Engineer", [], 3),
     ("AI Technical Lead", [], 3),
+    ("Data Scientist", ["Data Science Engineer"], 2),
+    ("Data Engineer", ["Data Platform Engineer", "Analytics Engineer"], 2),
 ]
 
 ROLE_RESUME_SLUGS = {
@@ -56,6 +58,8 @@ ROLE_RESUME_SLUGS = {
     "AI Inference Engineer": "ai-platform-inference",
     "Forward Deployed Engineer": "agentic-ai-engineer",
     "AI Technical Lead": "ai-platform-inference",
+    "Data Scientist": "ml-engineer",
+    "Data Engineer": "rag-ai-data-engineer",
 }
 
 JOB_SOURCES = [

@@ -21,6 +21,14 @@ def test_exclusion_does_not_fire_on_incidental_description_mentions() -> None:
     assert matches_search_profile(vacancy, profile)
 
 
+def test_short_keywords_do_not_match_inside_unrelated_words() -> None:
+    profile = SimpleNamespace(include_keywords=["rag"], exclude_keywords=[], location_keywords=[], work_formats=[])
+    unrelated = SimpleNamespace(role_title="Accountant", description="Average storage reporting", location=None, work_format=None)
+    relevant = SimpleNamespace(role_title="RAG Engineer", description="Build retrieval systems", location=None, work_format=None)
+    assert not matches_search_profile(unrelated, profile)
+    assert matches_search_profile(relevant, profile)
+
+
 
 def test_search_profile_uses_structured_location_and_work_format() -> None:
     profile = SimpleNamespace(include_keywords=["ai"], exclude_keywords=[], location_keywords=["remote", "ukraine"], work_formats=["remote"])

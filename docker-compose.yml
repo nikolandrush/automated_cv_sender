@@ -28,6 +28,12 @@ services:
       AUTONOMOUS_AGENT_ENABLED: "true"
       AUTONOMOUS_POLL_INTERVAL_MINUTES: "10"
       AUTONOMOUS_AUTO_SUBMIT: "true"
+      # Vacancies with score >= this threshold are submitted automatically;
+      # suitable vacancies below it are drafted and sent to Telegram.
+      AUTONOMOUS_AUTO_SUBMIT_MIN_SCORE: ${AUTONOMOUS_AUTO_SUBMIT_MIN_SCORE:-80}
+      TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       # Explicit user consent for automated DOU RSS access was granted on 2026-12-03.
       DOU_AUTOMATION_CONSENT: "true"
     ports:

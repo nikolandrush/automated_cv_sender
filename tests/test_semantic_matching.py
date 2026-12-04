@@ -25,6 +25,19 @@ def test_required_terms_are_structurally_extracted() -> None:
     assert "kubernetes" in requirements["all_terms"]
 
 
+def test_preferred_clause_does_not_become_required() -> None:
+    vacancy = SimpleNamespace(
+        id=2,
+        role_title="AI / Machine Learning Engineer",
+        description="Required skills: Proficiency in Python and AWS. Backend knowledge preferred (Kubernetes, Docker).",
+    )
+    requirements = extract_requirements(vacancy)
+    assert "python" in requirements["required_terms"]
+    assert "aws" in requirements["required_terms"]
+    assert "kubernetes" not in requirements["required_terms"]
+    assert "docker" not in requirements["required_terms"]
+
+
 def test_embedding_model_metadata_is_explicit() -> None:
     provider = OllamaEmbeddingProvider(model="mxbai-embed-large", version="v1", dimension=1024)
     assert provider.metadata == EmbeddingMetadata("mxbai-embed-large", "v1", 1024)
