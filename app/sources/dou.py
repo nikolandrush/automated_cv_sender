@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import email.utils
+import html
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -12,6 +14,10 @@ from app.sources.base import ParsedPosting
 
 
 DOU_FEED_URL = "https://jobs.dou.ua/vacancies/feeds/"
+_TAG_RE = re.compile(r"<[^>]+>")
+_TITLE_SPLIT_RE = re.compile(r"\s+(?:в|у|at|@)\s+", re.IGNORECASE)
+_JOB_ID_RE = re.compile(r"/vacancies/(\d+)")
+_SALARY_RE = re.compile(r"(?:\$|€|грн|uah|usd|eur|до\s|від\s|от\s)", re.IGNORECASE)
 
 
 def _text(element: ET.Element | None) -> str | None:
@@ -19,6 +25,14 @@ def _text(element: ET.Element | None) -> str | None:
         return None
     value = "".join(element.itertext()).strip()
     return value or None
+
+
+def _description(value: str | None) -> str | None:
+    if not value:
+        return None
+    text = html.unescape(_TAG_RE.sub(" ", value))
+    cleaned = " ".join(text.replace("\xa0", " ").split())
+    return cleaned or None
 
 
 def _published(value: str | None) -> datetime | None:
@@ -31,12 +45,50 @@ def _published(value: str | None) -> datetime | None:
         return None
 
 
-def _company_name(item: ET.Element, title: str) -> str:
-    company = _text(item.find("company")) or _text(item.find("author"))
-    if company:
-        return company
-    match = re.split(r"\s+(?:в|at|@)\s+", title, maxsplit=1, flags=re.IGNORECASE)
-    return match[1].strip() if len(match) == 2 else "Unknown company"
+def _external_id(url: str) -> str | None:
+    match = _JOB_ID_RE.search(url)
+    if match:
+        return match.group(1)
+    path = urlsplit(url).path.rstrip("/")
+    return path.rsplit("/", 1)[-1] or None
+
+
+def _work_format(part: str) -> set[str]:
+    folded = part.casefold()
+    formats: set[str] = set()
+    if "віддален" in folded or "remote" in folded:
+        formats.add("remote")
+    if "гібрид" in folded or "hybrid" in folded:
+        formats.add("hybrid")
+    if "офіс" in folded or "office" in folded:
+        formats.add("office")
+    return formats
+
+
+def split_dou_title(title: str) -> tuple[str, str, str | None, str | None]:
+    """Split DOU's ``Role в Company, salary, location`` title.
+
+    Returns ``(role, company, location, work_format)``. DOU puts salary and
+    location into the RSS title, so keeping the raw title as the role would
+    break scoring and deduplication.
+    """
+    parts = _TITLE_SPLIT_RE.split(html.unescape(title), maxsplit=1)
+    if len(parts) != 2:
+        return title.strip(), "Unknown company", None, None
+    role = parts[0].strip()
+    tail = [item.strip() for item in parts[1].split(",")]
+    company = tail[0] or "Unknown company"
+    locations: list[str] = []
+    formats: set[str] = set()
+    for item in tail[1:]:
+        if not item or _SALARY_RE.search(item):
+            continue
+        formats |= _work_format(item)
+        cleaned = re.sub(r"\s*\((?:remote|віддалено)\)", "", item, flags=re.IGNORECASE).strip()
+        if cleaned and cleaned.casefold() not in {"віддалено", "remote"} and cleaned not in locations:
+            locations.append(cleaned)
+    work_format = ", ".join(sorted(formats)) or None
+    return role, company, ", ".join(locations) or None, work_format
 
 
 @dataclass(frozen=True)
@@ -60,14 +112,26 @@ class DOUAdapter:
         root = ET.fromstring(payload)
         postings: list[ParsedPosting] = []
         for item in root.findall(".//item"):
-            title = _text(item.find("title"))
+            raw_title = _text(item.find("title"))
             url = _text(item.find("link"))
-            description = _text(item.find("description"))
-            if not title or not url:
+            if not raw_title or not url:
                 continue
-            company = _company_name(item, title)
-            external_id = url.rstrip("/").rsplit("/", 1)[-1] or None
-            postings.append(ParsedPosting(platform=self.platform, company_name=company, role_title=title, posting_url=url, external_job_id=external_id, application_url=url, raw_title=title, description=description, posted_at=_published(_text(item.find("pubDate")))))
+            role, company, location, work_format = split_dou_title(raw_title)
+            postings.append(
+                ParsedPosting(
+                    platform=self.platform,
+                    company_name=company,
+                    role_title=role,
+                    posting_url=url,
+                    external_job_id=_external_id(url),
+                    application_url=url,
+                    raw_title=raw_title,
+                    description=_description(_text(item.find("description"))),
+                    location=location,
+                    work_format=work_format,
+                    posted_at=_published(_text(item.find("pubDate"))),
+                )
+            )
         return postings
 
     def parse(self, payload: str, source_url: str) -> ParsedPosting:
@@ -75,4 +139,3 @@ class DOUAdapter:
         if not postings:
             raise ValueError("DOU RSS feed contains no valid postings")
         return postings[0]
-

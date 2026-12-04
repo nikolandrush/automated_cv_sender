@@ -51,7 +51,7 @@
 | Persistent State | Реализованы миграция `0006`, `AgentRun`, `Notification` | Добавить состояния ответа рекрутера и resume последнего шага workflow |
 | Action Policy | Реализована защита от повторной подачи, отсутствующего канала и неподключённого submit adapter | Подключить проверенный adapter конкретной площадки |
 | Notification Queue | Реализована PostgreSQL-очередь и API pending/acknowledge | Добавить пользовательский delivery channel |
-| Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling защищён явным consent guard | Проверить Djinni ingestion на PostgreSQL и реализовать authenticated submit adapter |
+| Source Adapters | Реализованы ручной JSON adapter, DOU RSS adapter и Djinni RSS adapter; DOU polling включён после явного согласия пользователя (`DOU_AUTOMATION_CONSENT=true`) | Djinni и DOU читаются каждые 10 минут; для остальных площадок нужен подтверждённый machine-readable канал |
 | Application submission | Djinni Playwright submit stage подключён к scheduler и `POST /api/agent/run`; отправляются только `ready_for_submission` и только при `AUTONOMOUS_AUTO_SUBMIT=true`. Неподходящие вакансии и уже поданные заявки переводятся в `needs_attention` и больше не повторяются | End-to-end проверено: Application #3 отправлена автоматически с Djinni confirmation `?applied=ok`, повторный цикл не создал дублей |
 | Submission confirmation | Реализован переход через `POST /api/applications/{id}/confirm-submission`; без external reference `submitted` запрещён | Подключить подтверждение из допустимого DOU workflow |
 | Communication tracking | Модели Application/Interview и статусы готовы | Подключить безопасный источник входящих ответов |
@@ -578,7 +578,9 @@ Ollama не должна использовать профиль или cookies 
 - Application #3 (`AI Engineer / AI Product Engineer`) — `submitted` **новым автоматическим циклом** через `submit_ready_applications`, Djinni reference `https://djinni.co/jobs/860975-ai-engineer-ai-product-engineer/?applied=ok`. Это первая подтверждённая end-to-end автоматическая подача: подготовка заявки, выбор CV, Playwright submit и запись внешнего confirmation;
 - повторный ручной `POST /api/agent/run` после подачи вернул `applications_prepared=0`, `submission.attempted=0`, `submitted=0`; повторной отправки уже `submitted` заявок нет;
 - полный rebuild вакансий выполнен скриптом `scripts/rebuild_pipeline.py`: 293 открытые вакансии прошли scoring, для eligible Djinni-вакансий заполнены location/work_format из публичного JobPosting JSON-LD, выполнен semantic matching; итог: 3 `already_applied`, 289 `not_eligible`, 1 `semantic_review` (кандидат требует ручного выбора CV), 1 заявка подготовлена и отправлена;
-- `matches_search_profile` теперь учитывает структурированные location/work_format, а exclude-ключевые слова проверяются по названию роли и компании, а не по всему описанию (устранён false negative из-за слова «support» в тексте вакансии).
+- `matches_search_profile` теперь учитывает структурированные location/work_format, а exclude-ключевые слова проверяются по названию роли и компании, а не по всему описанию (устранён false negative из-за слова «support» в тексте вакансии);
+- DOU RSS подключён после явного согласия пользователя: `DOU_AUTOMATION_CONSENT=true`, scheduler каждые 10 минут читает Djinni и DOU (150 постингов за цикл, 2 адаптера). DOU-заголовки разбираются на роль/компанию/локацию/формат, `external_job_id` извлекается из пути URL, HTML описания очищается;
+- по DOU подготовлена Application #4 (`Machine Learning Engineer`, `ready_for_submission`), но submit-адаптера для DOU нет: заявка ожидает ручной отправки и не считается поданной.
 
 Ключевые точки кода для продолжения:
 
@@ -598,9 +600,9 @@ Ollama не должна использовать профиль или cookies 
 
 1. Djinni-канал считать проверенным end-to-end; не менять профиль ради обхода требований вакансии и не подставлять ложную локацию или зарплатные ожидания.
 2. Заявку #119 (`Senior AI Engineer`) оставить в `semantic_review` до ручного выбора CV: semantic margin между первым и вторым CV ниже настроенного порога.
-3. Перейти к следующему источнику. Приоритет — DOU RSS, но только после явного `DOU_AUTOMATION_CONSENT=true`, подтверждающего наличие разрешения на автоматизированный доступ. До этого DOU polling должен оставаться выключенным.
+3. DOU RSS уже подключён и работает по расписанию. Следующий шаг по DOU — решить, нужен ли authenticated submit-адаптер, или заявки остаются на ручную отправку.
 4. Для Work.ua/robota.ua/LinkedIn не реализовывать scraping без подтверждённого machine-readable endpoint; допустимый путь — adapter входящих уведомлений (email/Telegram) с извлечением прямой ссылки на вакансию.
-5. После подключения следующего источника повторить полный regression run и проверить отсутствие дублей между площадками.
+5. Для заявки #4 (DOU) выполнить ручную отправку и подтвердить её через `POST /api/applications/{id}/confirm-submission`.
 
 ### 7.5 Форматы документов
 
