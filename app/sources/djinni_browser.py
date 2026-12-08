@@ -40,6 +40,18 @@ class DjinniAlreadyApplied(DjinniBrowserError):
     """Djinni reports that this candidate already applied to the vacancy."""
 
 
+class DjinniRecruiterQuestions(DjinniBrowserError):
+    """The apply form requires answers to recruiter questions.
+
+    The agent must not invent answers. The questions are surfaced to the user
+    and the application is kept out of the automatic retry loop.
+    """
+
+    def __init__(self, questions: list[str]) -> None:
+        self.questions = questions
+        super().__init__("Djinni recruiter questions require user answers: " + "; ".join(questions))
+
+
 ALREADY_APPLIED_MARKERS = (
     "ви вже відгукнулись",
     "вы уже откликнулись",
