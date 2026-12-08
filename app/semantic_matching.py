@@ -123,6 +123,18 @@ def _terms(text: str) -> set[str]:
     return extract_terms(text)
 
 
+def candidate_evidence_terms(profiles: list[ResumeProfile], facts: list[CandidateFact]) -> set[str]:
+    """Technical terms evidenced anywhere in the candidate's five CVs/facts.
+
+    Hard-constraint eligibility must use the candidate's full evidence base,
+    not only the CV currently being ranked. A skill may appear in one tailored
+    CV and not another; treating that as a candidate-level gap caused suitable
+    roles to be blocked or pushed into an unnecessary semantic review.
+    """
+    text = " ".join([profile.markdown_content for profile in profiles] + [fact.fact for fact in facts if fact.confirmed])
+    return _terms(text)
+
+
 def _split_sections(text: str, default: str) -> list[tuple[str, str]]:
     sections: list[tuple[str, str]] = []
     current = default
@@ -237,7 +249,9 @@ def match_vacancy(db: Session, vacancy: Vacancy, provider: EmbeddingProvider | N
         results = []
         requirements = extract_requirements(vacancy)
         required_terms = set(requirements["required_terms"])
-        fact_text = " ".join(fact.fact for fact in facts)
+        evidence_terms = candidate_evidence_terms(profiles, facts)
+        all_terms = set(requirements["all_terms"])
+        candidate_technical = len(all_terms & evidence_terms) / max(1, len(all_terms))
         for profile in profiles:
             chunks = resume_chunks(profile)
             vectors = [store.get_or_create(chunk, provider) for chunk in chunks]
@@ -248,9 +262,8 @@ def match_vacancy(db: Session, vacancy: Vacancy, provider: EmbeddingProvider | N
                 score_pairs.append((best[0], v_chunk, best[1]))
             semantic = sum(pair[0] for pair in score_pairs) / max(1, len(score_pairs))
             profile_terms = _terms(profile.markdown_content)
-            matched_terms = sorted(set(requirements["all_terms"]) & profile_terms)
-            technical = len(matched_terms) / max(1, len(set(requirements["all_terms"])))
-            evidence_terms = _terms(f"{profile.markdown_content} {fact_text}")
+            matched_terms = sorted(all_terms & profile_terms)
+            technical = len(matched_terms) / max(1, len(all_terms))
             matched_required = sorted(required_terms & evidence_terms)
             missing_required = sorted(required_terms - evidence_terms)
             evidence = len(matched_required) / max(1, len(required_terms)) if required_terms else min(1.0, len(evidence_chunks) / 3)
@@ -267,7 +280,7 @@ def match_vacancy(db: Session, vacancy: Vacancy, provider: EmbeddingProvider | N
                 "supporting_chunks": [{"vacancy_source": pair[1].source, "cv_source": pair[2].source, "similarity": round(pair[0], 6)} for pair in sorted(score_pairs, key=lambda pair: pair[0], reverse=True)[:5]],
                 "reason": "hard constraints satisfied" if hard_pass else "mandatory requirements are not evidenced by this CV or confirmed facts",
             }
-            item = {"resume_profile_id": profile.id, "resume_profile_name": profile.name, "status": status, "score": round(total, 6), "components": {"semantic_similarity": round(semantic, 6), "technical_matching": round(technical, 6), "candidate_facts_evidence": round(evidence, 6), "role_profile_compatibility": round(role_score, 6)}, "explanation": explanation}
+            item = {"resume_profile_id": profile.id, "resume_profile_name": profile.name, "status": status, "score": round(total, 6), "components": {"semantic_similarity": round(semantic, 6), "technical_matching": round(technical, 6), "candidate_technical_matching": round(candidate_technical, 6), "candidate_facts_evidence": round(evidence, 6), "role_profile_compatibility": round(role_score, 6)}, "explanation": explanation}
             results.append(item)
             _persist_match(db, vacancy, profile, provider.metadata, item)
         results.sort(key=lambda item: (item["status"] == "ELIGIBLE", item["score"]), reverse=True)
@@ -292,7 +305,13 @@ def match_vacancy(db: Session, vacancy: Vacancy, provider: EmbeddingProvider | N
         pool.sort(key=lambda item: item["score"], reverse=True)
         best = pool[0] if pool else None
         margin = float(pool[0]["score"]) - float(pool[1]["score"]) if len(pool) > 1 else 1.0
-        technical_ok = bool(best) and float(best["components"]["technical_matching"]) >= settings.semantic_match_min_technical
+        # A role-associated CV is tailored to the vacancy direction. Its own
+        # technical section may omit a tool that is documented in another CV,
+        # so the candidate-wide technical coverage is enough for that CV. The
+        # per-CV score still ranks the five CVs against each other.
+        profile_technical = float(best["components"]["technical_matching"]) if best else 0.0
+        candidate_technical = float(best["components"]["candidate_technical_matching"]) if best else 0.0
+        technical_ok = bool(best) and (profile_technical >= settings.semantic_match_min_technical or (bool(preferred) and candidate_technical >= settings.semantic_match_min_technical))
         confidence = bool(best) and float(best["score"]) >= settings.semantic_match_min_score and technical_ok and (bool(preferred) or len(pool) == 1 or margin >= settings.semantic_match_min_margin)
         status = "MATCHED" if confidence else "NEEDS_USER_INPUT"
         reason = None if confidence else "No sufficiently confident eligible CV; user selection or review is required"

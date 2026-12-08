@@ -47,3 +47,15 @@ def test_required_csharp_is_detected_beyond_normalization() -> None:
     assert "c#" in result.missing_required_terms
     assert ".net" in result.missing_required_terms
     assert not result.eligible
+
+
+def test_plural_and_singular_technical_terms_are_equivalent() -> None:
+    vacancy = SimpleNamespace(
+        role_title="AI Agent Engineer",
+        description="Requirements: Python, LLM and agents.",
+    )
+    roles = [SimpleNamespace(canonical_title="Agentic AI Engineer", aliases=["AI Agent Engineer"], enabled=True)]
+    resumes = [SimpleNamespace(markdown_content="Python, LLM and agent experience")]
+    result = score_vacancy(vacancy, roles, resumes, [])
+    assert "agents" not in result.missing_required_terms
+    assert result.eligible

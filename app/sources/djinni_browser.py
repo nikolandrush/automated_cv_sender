@@ -40,6 +40,10 @@ class DjinniAlreadyApplied(DjinniBrowserError):
     """Djinni reports that this candidate already applied to the vacancy."""
 
 
+class DjinniVacancyInactive(DjinniBrowserError):
+    """The vacancy is no longer active and cannot accept applications."""
+
+
 class DjinniRecruiterQuestions(DjinniBrowserError):
     """The apply form requires answers to recruiter questions.
 
@@ -65,6 +69,19 @@ INELIGIBLE_MARKERS = (
     "doesn't match",
     "not eligible",
 )
+INACTIVE_MARKERS = (
+    "ця вакансія зараз неактивна",
+    "вакансія неактивна",
+    "this job is no longer active",
+    "this vacancy is no longer active",
+    "position is closed",
+    "vacancy is closed",
+)
+
+
+def is_inactive_vacancy(body_text: str) -> bool:
+    text = " ".join(body_text.split()).casefold()
+    return any(marker in text for marker in INACTIVE_MARKERS)
 
 
 def classify_application_page(body_text: str, *, apply_container_present: bool, apply_container_empty: bool) -> str:

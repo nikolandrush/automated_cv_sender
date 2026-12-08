@@ -2,7 +2,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.semantic_matching import EmbeddingMetadata, OllamaEmbeddingProvider, cosine_similarity, extract_requirements, resume_chunks
+from app.semantic_matching import (
+    EmbeddingMetadata,
+    OllamaEmbeddingProvider,
+    candidate_evidence_terms,
+    cosine_similarity,
+    extract_requirements,
+    resume_chunks,
+)
 
 
 def test_cosine_similarity_is_normalized() -> None:
@@ -41,3 +48,17 @@ def test_preferred_clause_does_not_become_required() -> None:
 def test_embedding_model_metadata_is_explicit() -> None:
     provider = OllamaEmbeddingProvider(model="mxbai-embed-large", version="v1", dimension=1024)
     assert provider.metadata == EmbeddingMetadata("mxbai-embed-large", "v1", 1024)
+
+
+def test_candidate_evidence_terms_union_across_all_cvs_and_confirmed_facts() -> None:
+    profiles = [
+        SimpleNamespace(markdown_content="Python and LLM experience"),
+        SimpleNamespace(markdown_content="RAG retrieval and vector search"),
+    ]
+    facts = [
+        SimpleNamespace(fact="Kubernetes production deployment", confirmed=True),
+        SimpleNamespace(fact="Unconfirmed Kafka claim", confirmed=False),
+    ]
+    terms = candidate_evidence_terms(profiles, facts)
+    assert {"python", "llm", "rag", "retrieval", "search", "kubernetes"} <= terms
+    assert "kafka" not in terms

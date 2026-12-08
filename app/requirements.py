@@ -61,6 +61,19 @@ OFFER_RE = re.compile(
 _SEGMENT_RE = re.compile(r"(?<=[.;:!?])\s+|\n+|•|·")
 _WHITESPACE_RE = re.compile(r"\s+")
 
+# Terms that differ only by a plural suffix must compare as the same concept.
+# Without this, a requirement for "agents" could not be satisfied by evidence
+# containing "agent" (and vice versa), producing false hard-constraint blocks.
+_TERM_CANONICAL = {
+    "agents": "agent",
+    "embeddings": "embedding",
+    "transformers": "transformer",
+}
+
+
+def _canonical_term(term: str) -> str:
+    return _TERM_CANONICAL.get(term, term)
+
 
 def critical_terms(text: str) -> set[str]:
     """Return raw-text stack terms that normalization would otherwise damage."""
@@ -69,7 +82,7 @@ def critical_terms(text: str) -> set[str]:
 
 def extract_terms(text: str) -> set[str]:
     """All technical terms in ``text``, including critical raw-text terms."""
-    normalized = {normalize_text(match.group(0)) for match in TERM_RE.finditer(text or "")}
+    normalized = {_canonical_term(normalize_text(match.group(0))) for match in TERM_RE.finditer(text or "")}
     return normalized | critical_terms(text)
 
 

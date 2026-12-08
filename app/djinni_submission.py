@@ -13,6 +13,7 @@ from app.config import settings
 from app.db import engine
 from app.models import Application, ApplicationStatusHistory, Notification, ResumeProfile, ResumeVersion
 from app.sources.djinni_browser import (
+    INELIGIBLE_MARKERS,
     DjinniAlreadyApplied,
     DjinniAuthenticationRequired,
     DjinniAutomationBlocked,
@@ -21,7 +22,9 @@ from app.sources.djinni_browser import (
     DjinniBrowserError,
     DjinniNotEligible,
     DjinniRecruiterQuestions,
+    DjinniVacancyInactive,
     classify_application_page,
+    is_inactive_vacancy,
 )
 
 
@@ -83,8 +86,22 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
         opener = page.get_by_text("Відгукнутися", exact=False).first
         if await opener.count() and await opener.is_visible():
             await opener.click()
-            await page.wait_for_timeout(300)
-        form = page.locator("form").first
+            await page.wait_for_timeout(500)
+        # Never fall back to the first form on the page: Djinni renders a
+        # hidden "report a problem" form there, which has unrelated required
+        # fields such as flag_msg. Only form#apply_form is the real application.
+        form = page.locator("form#apply_form").first
+        if not await form.count():
+            body_text = await page.locator("body").inner_text()
+            if is_inactive_vacancy(body_text):
+                raise DjinniVacancyInactive("This Djinni vacancy is no longer active; no submission was attempted")
+            lowered = " ".join(body_text.split()).casefold()
+            if any(marker in lowered for marker in INELIGIBLE_MARKERS):
+                raise DjinniNotEligible(
+                    "Djinni hides the apply form because the candidate profile does not meet the employer requirements "
+                    "(for example location, language or salary expectations); no submission was attempted"
+                )
+            raise DjinniBrowserError("Djinni application form did not render; no submission was attempted")
         questions: list[str] = []
         required_fields = form.locator("input[required], textarea[required], select[required]")
         for index in range(await required_fields.count()):
@@ -92,7 +109,7 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
             if (await field.get_attribute("type") or "").casefold() == "hidden":
                 continue
             name = (await field.get_attribute("name") or "").casefold()
-            if name in {"message", "cover_letter", "cv_file_upload_id"}:
+            if name in {"message", "cover_letter", "cv_file_upload_id", "flag_msg"}:
                 continue
             label = await field.evaluate(
                 """(el) => {
@@ -173,7 +190,7 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
             db.commit()
             result["blocked"] += 1
             continue
-        except (DjinniNotEligible, DjinniAlreadyApplied) as exc:
+        except (DjinniNotEligible, DjinniAlreadyApplied, DjinniVacancyInactive) as exc:
             db.rollback()
             previous = application.status
             application.status = "needs_attention"

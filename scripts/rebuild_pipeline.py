@@ -45,8 +45,12 @@ def main() -> int:
         report: dict[str, object] = {"before": _counts(db)}
         orchestrator = AgentOrchestrator(db)
         if not args.no_ingest:
+            # run_once performs ingestion, a full stored-vacancy rescan and
+            # draft re-evaluation under the autonomous lock.
             report["ingestion"] = orchestrator.run_once()
-        report["pipeline"] = orchestrator.process_open_vacancies()
+        else:
+            report["pipeline"] = orchestrator.process_open_vacancies()
+            report["draft_review"] = orchestrator.reevaluate_drafts()
         report["after_pipeline"] = _counts(db)
         if args.submit:
             report["submission"] = asyncio.run(submit_ready_applications(db))

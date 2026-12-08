@@ -1,6 +1,13 @@
 import pytest
 
-from app.sources.djinni_browser import DjinniBrowserConfig, DjinniBrowserError, DjinniSubmissionError, classify_application_page, posting_from_payload
+from app.sources.djinni_browser import (
+    DjinniBrowserConfig,
+    DjinniBrowserError,
+    DjinniSubmissionError,
+    classify_application_page,
+    is_inactive_vacancy,
+    posting_from_payload,
+)
 
 
 def test_browser_payload_uses_existing_ingestion_contract() -> None:
@@ -48,3 +55,8 @@ def test_classify_does_not_block_when_apply_form_is_rendered() -> None:
         apply_container_empty=False,
     ) == "unknown"
 
+
+
+def test_inactive_vacancy_marker_is_detected() -> None:
+    assert is_inactive_vacancy("Ця вакансія зараз неактивна. Дивитися актуальні вакансії")
+    assert not is_inactive_vacancy("Відгукнутися на вакансію")

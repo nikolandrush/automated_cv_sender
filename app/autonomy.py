@@ -14,7 +14,7 @@ from app.config import settings
 from app.cover_letter import build_cover_letter
 from app.db import engine
 from app.ingestion import PostingIdentityConflict, ingest_posting
-from app.models import AgentRun, Application, ApplicationStatus, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
+from app.models import AgentRun, Application, ApplicationStatus, ApplicationStatusHistory, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
 from app.resume_generator import AdaptedResumeProvider
 from app.scoring import matches_search_profile, score_vacancy
 from app.semantic_matching import match_vacancy
@@ -201,6 +201,53 @@ class AgentOrchestrator:
             report[f"outcome_{key}"] = value
         return report
 
+    def reevaluate_drafts(self) -> dict[str, int | str]:
+        """Promote auto-created Djinni drafts when they now clear every gate.
+
+        Drafts are never auto-submitted directly. Re-running scoring and
+        semantic matching lets a draft created under older matching rules be
+        promoted to ``ready_for_submission`` when the current evidence is
+        confident and the score is at or above the configured threshold.
+        """
+        applications = list(self.db.scalars(select(Application).where(Application.status == "draft", Application.submission_platform == "djinni").order_by(Application.id)))
+        profiles = list(self.db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived").order_by(ResumeProfile.id)))
+        roles = list(self.db.scalars(select(RoleProfile).where(RoleProfile.enabled.is_(True))))
+        search_profiles = list(self.db.scalars(select(SearchProfile).where(SearchProfile.enabled.is_(True))))
+        facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
+        outcomes: dict[str, int] = {"drafts_checked": len(applications)}
+        threshold = settings.autonomous_auto_submit_min_score
+        for application in applications:
+            vacancy = self.db.get(Vacancy, application.vacancy_id)
+            if vacancy is None or not (application.notes or "").startswith("Prepared automatically"):
+                outcomes["skipped"] = outcomes.get("skipped", 0) + 1
+                continue
+            score = score_vacancy(vacancy, roles, profiles, facts)
+            if not score.eligible:
+                outcomes["not_eligible"] = outcomes.get("not_eligible", 0) + 1
+                continue
+            if search_profiles and not any(matches_search_profile(vacancy, item) and score.score >= item.min_score for item in search_profiles):
+                outcomes["no_search_profile"] = outcomes.get("no_search_profile", 0) + 1
+                continue
+            matching = match_vacancy(self.db, vacancy)
+            if matching.get("status") != "MATCHED":
+                outcomes["semantic_review"] = outcomes.get("semantic_review", 0) + 1
+                continue
+            if score.score < threshold:
+                outcomes["below_threshold"] = outcomes.get("below_threshold", 0) + 1
+                continue
+            previous = application.status
+            application.status = "ready_for_submission"
+            application.notes = f"{application.notes}; reevaluated score={score.score}; semantic=MATCHED; auto_submit_threshold={threshold}"
+            self.db.add(ApplicationStatusHistory(
+                application_id=application.id,
+                from_status=previous,
+                to_status="ready_for_submission",
+                note=f"Draft re-evaluated: score={score.score} and semantic match is confident; promoted for Djinni submission",
+            ))
+            self.db.commit()
+            outcomes["promoted"] = outcomes.get("promoted", 0) + 1
+        return outcomes
+
     def run_once(self) -> dict[str, int | str]:
         """Run one cycle under a lock held on a dedicated database connection.
 
@@ -284,6 +331,13 @@ class AgentOrchestrator:
                     f"{source.name} is enabled but has no connected SourceAdapter. No listings were fetched or invented.",
                 )
                 summary["notifications_created"] = int(summary["notifications_created"]) + 1
+            stored = self.process_open_vacancies()
+            summary["stored_vacancies_checked"] = stored["vacancies_processed"]
+            if stored.get("outcome_prepared"):
+                summary["stored_applications_prepared"] = int(stored["outcome_prepared"])
+            draft_review = self.reevaluate_drafts()
+            if draft_review.get("promoted"):
+                summary["drafts_promoted"] = int(draft_review["promoted"])
             run.status = "completed"
             run.summary = summary
             run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)

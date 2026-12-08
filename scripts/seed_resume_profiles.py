@@ -23,7 +23,7 @@ PROFILES = [
 ]
 
 ROLE_PROFILES = [
-    ("Applied AI Engineer", ["AI Engineer"], 1),
+    ("Applied AI Engineer", ["AI Engineer", "AI Developer"], 1),
     ("Generative AI Engineer", ["GenAI Engineer"], 1),
     ("AI/ML Engineer", ["AI ML Engineer"], 1),
     ("LLM Engineer", [], 1),
@@ -36,7 +36,7 @@ ROLE_PROFILES = [
     ("AI Data Engineer", [], 2),
     ("AI Platform Engineer", [], 2),
     ("AI Inference Engineer", [], 2),
-    ("Forward Deployed Engineer", [], 3),
+    ("Forward Deployed Engineer", ["Forward Deployment", "Forward Deployment Engineer"], 3),
     ("AI Technical Lead", [], 3),
     ("Data Scientist", ["Data Science Engineer"], 2),
     ("Data Engineer", ["Data Platform Engineer", "Analytics Engineer"], 2),
