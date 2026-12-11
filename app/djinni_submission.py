@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine
+from app.grey_zone import parse_confidence
 from app.models import Application, ApplicationStatusHistory, Notification, ResumeProfile, ResumeVersion
 from app.sources.djinni_browser import (
     INELIGIBLE_MARKERS,
@@ -157,6 +158,12 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
     result = {"attempted": 0, "submitted": 0, "blocked": 0}
     applications = list(db.scalars(select(Application).where(Application.status == "ready_for_submission", Application.submission_platform == "djinni").order_by(Application.id)))
     for application in applications:
+        confidence = parse_confidence(application.notes)
+        if confidence is not None and confidence <= settings.autonomous_auto_submit_min_confidence:
+            # Keep low-confidence applications for manual review even if they
+            # were prepared earlier under a score-only policy.
+            result["blocked"] += 1
+            continue
         result["attempted"] += 1
         try:
             outcome = await submit_one(db, application)

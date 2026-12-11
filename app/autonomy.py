@@ -157,16 +157,23 @@ class AgentOrchestrator:
         platform = posting.platform.casefold()
         letter = build_cover_letter(vacancy, profile, facts)
         auto_submit_threshold = settings.autonomous_auto_submit_min_score
-        auto_submit = not review_required and score.score >= auto_submit_threshold
+        confidence_threshold = settings.autonomous_auto_submit_min_confidence
+        match_confidence = _top_match_confidence(matching)
+        auto_submit = (
+            not review_required
+            and score.score >= auto_submit_threshold
+            and match_confidence > confidence_threshold
+        )
         status = "ready_for_submission" if auto_submit else "draft"
         if review_required:
             review_reason = "неуверенный выбор CV (semantic review)"
-        elif not auto_submit:
+        elif score.score < auto_submit_threshold:
             review_reason = f"score {score.score} ниже порога автоотправки {auto_submit_threshold}"
+        elif match_confidence <= confidence_threshold:
+            review_reason = f"confidence {match_confidence:.3f} не выше порога автоотправки {confidence_threshold:.2f}"
         else:
             review_reason = ""
-        match_confidence = _top_match_confidence(matching)
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; submission requires authenticated {platform} flow.")
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; auto_submit_min_confidence={confidence_threshold:.2f}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.commit()
         grey_zone_sent = False
@@ -268,6 +275,10 @@ class AgentOrchestrator:
                 continue
             if score.score < threshold:
                 outcomes["below_threshold"] = outcomes.get("below_threshold", 0) + 1
+                continue
+            confidence = _top_match_confidence(matching)
+            if confidence <= settings.autonomous_auto_submit_min_confidence:
+                outcomes["below_confidence"] = outcomes.get("below_confidence", 0) + 1
                 continue
             previous = application.status
             application.status = "ready_for_submission"

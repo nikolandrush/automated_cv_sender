@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # automatically; lower-scoring suitable vacancies are drafted and sent to
     # Telegram for manual review.
     autonomous_auto_submit_min_score: int = 80
+    # Semantic confidence is a second, independent gate. The owner explicitly
+    # wants applications below 0.6 confidence to stay manual even when the
+    # keyword score is high.
+    autonomous_auto_submit_min_confidence: float = 0.60
     telegram_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
