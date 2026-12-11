@@ -22,7 +22,7 @@ from app.models import (AgentRun, Application, ApplicationStatusHistory, Candida
                         RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting, Interview, SemanticMatch)
 from app.scoring import score_vacancy
 from app.autonomy import AgentOrchestrator
-from app.scheduler import autonomous_loop, hourly_report_loop
+from app.scheduler import autonomous_loop, djinni_chat_loop, hourly_report_loop
 from app.normalization import normalize_text, role_similarity
 from app.resume_generator import AdaptedResumeProvider, DraftResumeProvider
 from app.ingestion import PostingIdentityConflict, ingest_posting
@@ -48,15 +48,18 @@ async def lifespan(_app: FastAPI):
     stop_event = asyncio.Event()
     task = asyncio.create_task(autonomous_loop(stop_event)) if settings.autonomous_agent_enabled else None
     report_task = asyncio.create_task(hourly_report_loop(stop_event)) if settings.autonomous_agent_enabled and settings.telegram_hourly_report_enabled else None
+    chat_task = asyncio.create_task(djinni_chat_loop(stop_event)) if settings.djinni_browser_enabled and settings.djinni_chat_monitor_enabled else None
     try:
         yield
     finally:
-        if task is not None or report_task is not None:
+        if task is not None or report_task is not None or chat_task is not None:
             stop_event.set()
         if task is not None:
             await task
         if report_task is not None:
             await report_task
+        if chat_task is not None:
+            await chat_task
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

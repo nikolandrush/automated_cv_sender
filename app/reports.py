@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Application, Notification, Vacancy, VacancyPosting
+from app.models import Application, DjinniChatMessage, Notification, Vacancy, VacancyPosting
 from app.telegram import send_telegram_message
 
 
@@ -30,6 +30,7 @@ class HourlyStats:
     needs_attention: int
     notifications: int
     submitted_titles: tuple[str, ...]
+    chat_messages: int = 0
 
 
 def _naive_utc_now() -> datetime:
@@ -61,6 +62,7 @@ def collect_hourly_stats(
     needs_attention = sum(1 for app in applications if app.status == "needs_attention")
     submitted = int(db.scalar(select(func.count()).select_from(Application).where(*in_period(Application.submitted_at))) or 0)
     notifications = int(db.scalar(select(func.count()).select_from(Notification).where(*in_period(Notification.created_at))) or 0)
+    chat_messages = int(db.scalar(select(func.count()).select_from(DjinniChatMessage).where(*in_period(DjinniChatMessage.created_at))) or 0)
     submitted_rows = db.execute(
         select(Application.id, Vacancy.role_title)
         .join(Vacancy, Vacancy.id == Application.vacancy_id)
@@ -81,6 +83,7 @@ def collect_hourly_stats(
         needs_attention=needs_attention,
         notifications=notifications,
         submitted_titles=titles,
+        chat_messages=chat_messages,
     )
 
 
@@ -97,6 +100,7 @@ def build_hourly_report_text(stats: HourlyStats) -> str:
         f"📝 Draft: {stats.drafts}",
         f"⚠️ Needs attention: {stats.needs_attention}",
         f"🔔 Новых уведомлений: {stats.notifications}",
+        f"💬 Новых сообщений Djinni: {stats.chat_messages}",
     ]
     if stats.submitted_titles:
         lines.extend(["", "Отправленные:", *[f"• {title}" for title in stats.submitted_titles]])

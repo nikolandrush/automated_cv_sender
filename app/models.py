@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Float, ForeignKey, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -264,4 +264,44 @@ class Notification(Base):
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DjinniChatMonitorState(Base):
+    __tablename__ = "djinni_chat_monitor_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    initialized_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_full_sync_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DjinniChatThread(Base):
+    __tablename__ = "djinni_chat_threads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    url: Mapped[str | None] = mapped_column(String(1000))
+    company: Mapped[str | None] = mapped_column(String(255))
+    recruiter: Mapped[str | None] = mapped_column(String(255))
+    vacancy_title: Mapped[str | None] = mapped_column(String(500))
+    last_preview: Mapped[str | None] = mapped_column(Text)
+    last_preview_is_own: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_incoming_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class DjinniChatMessage(Base):
+    __tablename__ = "djinni_chat_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    external_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    direction: Mapped[str] = mapped_column(String(20), nullable=False)
+    sender: Mapped[str | None] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sent_at_raw: Mapped[str | None] = mapped_column(String(100))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    alert_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime)
 

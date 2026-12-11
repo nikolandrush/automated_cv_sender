@@ -7,13 +7,32 @@ interactive and visible; later runs reuse only the dedicated Playwright profile.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from app.sources.base import ParsedPosting
+
+
+# Chromium locks its persistent user-data directory. The submission stage and
+# the chat monitor both use the same dedicated Djinni profile, so they must
+# never open it concurrently inside this process.
+def djinni_browser_lock() -> asyncio.Lock:
+    """Return one lock per running event loop.
+
+    Storing the lock on the loop keeps the module safe when test suites call
+    the async entry points through several separate ``asyncio.run`` loops.
+    """
+    loop = asyncio.get_running_loop()
+    lock = getattr(loop, "_djinni_browser_lock", None)
+    if lock is None:
+        lock = asyncio.Lock()
+        setattr(loop, "_djinni_browser_lock", lock)
+    return lock
 
 
 class DjinniBrowserError(RuntimeError):
@@ -130,6 +149,44 @@ class DjinniApplicationSnapshot:
     preview: str
 
 
+@dataclass(frozen=True)
+class DjinniChatThreadInfo:
+    thread_id: str
+    url: str
+    company: str | None = None
+    recruiter: str | None = None
+    vacancy_title: str | None = None
+    preview: str | None = None
+    preview_is_own: bool = False
+    date_label: str | None = None
+
+
+@dataclass(frozen=True)
+class DjinniChatMessageData:
+    message_id: str
+    direction: str
+    sender: str | None
+    body: str
+    sent_at_raw: str | None = None
+    sent_at: datetime | None = None
+
+
+_UK_MONTHS = {
+    "січ": 1,
+    "лют": 2,
+    "бер": 3,
+    "кві": 4,
+    "тра": 5,
+    "чер": 6,
+    "лип": 7,
+    "сер": 8,
+    "вер": 9,
+    "жов": 10,
+    "лис": 11,
+    "гру": 12,
+}
+
+
 def _clean(value: str | None) -> str | None:
     if not value:
         return None
@@ -171,6 +228,85 @@ def posting_from_payload(payload: dict[str, Any], base_url: str = "https://djinn
         description=_clean(str(payload.get("description") or "")) or None,
         location=_clean(str(payload.get("location") or "")) or None,
         work_format=_clean(str(payload.get("work_format") or "")) or None,
+    )
+
+
+def parse_djinni_sent_at(raw: str | None) -> datetime | None:
+    """Parse Djinni's ``11 гру 2026 11:24`` Ukrainian timestamp.
+
+    Djinni renders timestamps in the account's local (Kyiv) timezone. The
+    monitor stores them as naive local time; they are informational only and
+    are not used for alert de-duplication.
+    """
+    if not raw:
+        return None
+    match = re.search(r"(\d{1,2})\s+([^\s]+)\s+(\d{4})\s+(\d{1,2}):(\d{2})", raw)
+    if not match:
+        return None
+    day, month_token, year, hour, minute = match.groups()
+    month = _UK_MONTHS.get(month_token.casefold()[:3])
+    if month is None:
+        return None
+    try:
+        return datetime(int(year), month, int(day), int(hour), int(minute))
+    except ValueError:
+        return None
+
+
+def _name_tokens(value: str | None) -> set[str]:
+    return {token.casefold() for token in re.findall(r"[\w'’]+", value or "") if len(token) > 1}
+
+
+def parse_djinni_chat_thread(payload: dict[str, Any], base_url: str = "https://djinni.co") -> DjinniChatThreadInfo:
+    thread_id = _clean(str(payload.get("thread_id") or ""))
+    href = _clean(str(payload.get("url") or ""))
+    if not thread_id or not href:
+        raise DjinniBrowserError("Djinni chat thread payload must include thread_id and URL")
+    url = urljoin(base_url, href)
+    if not url.endswith("#last"):
+        url = url.rstrip("/") + "/#last"
+    return DjinniChatThreadInfo(
+        thread_id=thread_id,
+        url=url,
+        company=_clean(str(payload.get("company") or "")) or None,
+        recruiter=_clean(str(payload.get("recruiter") or "")) or None,
+        vacancy_title=_clean(str(payload.get("title") or "")) or None,
+        preview=_clean(str(payload.get("preview") or "")) or None,
+        preview_is_own=bool(payload.get("preview_is_own")),
+        date_label=_clean(str(payload.get("date") or "")) or None,
+    )
+
+
+def parse_djinni_chat_message(
+    payload: dict[str, Any],
+    *,
+    candidate_name: str | None = None,
+    recruiter: str | None = None,
+) -> DjinniChatMessageData:
+    raw_id = _clean(str(payload.get("message_id") or ""))
+    if not raw_id:
+        raise DjinniBrowserError("Djinni chat message payload must include message_id")
+    sender = _clean(str(payload.get("sender") or "")) or None
+    outgoing = bool(payload.get("outgoing"))
+    if not outgoing and sender:
+        sender_tokens = _name_tokens(sender)
+        candidate_tokens = _name_tokens(candidate_name)
+        recruiter_tokens = _name_tokens(recruiter)
+        # "Андрушок" is a strict subset of the full candidate name
+        # "Андрушок Микола"; a recruiter name is never classified this way.
+        if sender_tokens and candidate_tokens and sender_tokens <= candidate_tokens:
+            outgoing = True
+        elif sender_tokens and recruiter_tokens and sender_tokens <= recruiter_tokens:
+            outgoing = False
+    body = _clean(str(payload.get("body") or "")) or ""
+    sent_at_raw = _clean(str(payload.get("sent_at_raw") or "")) or None
+    return DjinniChatMessageData(
+        message_id=raw_id,
+        direction="outgoing" if outgoing else "incoming",
+        sender=sender,
+        body=body,
+        sent_at_raw=sent_at_raw,
+        sent_at=parse_djinni_sent_at(sent_at_raw),
     )
 
 
@@ -295,6 +431,67 @@ class DjinniBrowserAdapter:
             link = links.nth(index)
             result.append(DjinniResume(name=_clean(await link.text_content()) or "CV", url=await link.get_attribute("href")))
         return result
+
+    async def fetch_chat_inbox(self) -> tuple[str | None, list[DjinniChatThreadInfo]]:
+        """Read the authenticated Djinni inbox without changing any thread state.
+
+        Only real conversations (``div.proposal[data-id]``) are returned;
+        suggested-vacancy cards are ignored. No message is ever sent.
+        """
+        page = await self._page(f"{self.config.base_url.rstrip('/')}/my/inbox/?bucket=awaiting")
+        await page.wait_for_timeout(400)
+        candidate_name = await _first_text(page, ".user-name")
+        payloads = await page.locator("div.proposal[data-id]").evaluate_all(
+            """els => els.map(el => {
+                const q = selector => el.querySelector(selector);
+                const companyLink = q('.company_name a');
+                const spans = companyLink ? Array.from(companyLink.querySelectorAll('span')) : [];
+                const plain = spans.filter(span => !span.classList.contains('dot'));
+                const main = q('.main a.message-text-inner');
+                return {
+                    thread_id: el.getAttribute('data-id'),
+                    url: q('a.proposal-absolute-link')?.getAttribute('href'),
+                    company: plain[0]?.innerText?.trim() || null,
+                    recruiter: plain[1]?.innerText?.trim() || null,
+                    title: q('.job_title a')?.innerText?.trim() || null,
+                    preview: main?.innerText?.trim() || null,
+                    preview_is_own: !!q('.main .text-gray-600.font-weight-500'),
+                    date: q('.date .js-date-value')?.innerText?.trim() || null,
+                };
+            })"""
+        )
+        threads = [parse_djinni_chat_thread(payload, self.config.base_url) for payload in payloads]
+        return candidate_name, threads
+
+    async def fetch_chat_messages(
+        self,
+        thread_url: str,
+        *,
+        candidate_name: str | None = None,
+        recruiter: str | None = None,
+    ) -> list[DjinniChatMessageData]:
+        """Read every rendered message in one conversation."""
+        page = await self._page(thread_url)
+        await page.wait_for_timeout(300)
+        payloads = await page.locator("div.thread-message[id^='msg_']").evaluate_all(
+            """els => els.map(el => {
+                const q = selector => el.querySelector(selector);
+                const nameEl = q('.row .font-weight-500.ms-2');
+                const timeEl = q('.row small[data-bs-original-title]');
+                const bodyEl = q('.chat .thread-message-body > div');
+                return {
+                    message_id: (el.id || '').replace(/^msg_/, ''),
+                    sender: nameEl?.innerText?.trim() || null,
+                    body: bodyEl?.innerText?.trim() || '',
+                    sent_at_raw: timeEl?.getAttribute('data-bs-original-title') || null,
+                    outgoing: !!q('a.edit-btn'),
+                };
+            })"""
+        )
+        return [
+            parse_djinni_chat_message(payload, candidate_name=candidate_name, recruiter=recruiter)
+            for payload in payloads
+        ]
 
     async def fetch_jobs(self, search_url: str | None = None) -> list[ParsedPosting]:
         page = await self._page(search_url or f"{self.config.base_url.rstrip('/')}/my/dashboard/")

@@ -24,6 +24,7 @@ from app.sources.djinni_browser import (
     DjinniRecruiterQuestions,
     DjinniVacancyInactive,
     classify_application_page,
+    djinni_browser_lock,
     is_inactive_vacancy,
 )
 
@@ -231,7 +232,8 @@ async def submit_ready_applications(db: Session) -> dict[str, int]:
         if not locked:
             return {"attempted": 0, "submitted": 0, "blocked": 0, "skipped": 1}
         try:
-            return await _submit_ready_locked(db)
+            async with djinni_browser_lock():
+                return await _submit_ready_locked(db)
         finally:
             lock_conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": SUBMISSION_LOCK_KEY})
     finally:

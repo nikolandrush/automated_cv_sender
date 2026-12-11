@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import settings
 from app.autonomy import AgentOrchestrator
+from app.djinni_chat import poll_djinni_chat
 from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
 from app.reports import send_hourly_report
@@ -35,6 +36,33 @@ async def autonomous_loop(stop_event: asyncio.Event) -> None:
         except asyncio.TimeoutError:
             continue
 
+
+
+async def djinni_chat_loop(stop_event: asyncio.Event) -> None:
+    """Poll Djinni recruiter chats and alert Telegram about new messages.
+
+    Runs independently from the vacancy cycle so a message can be surfaced
+    within about a minute instead of waiting for the next ingestion run.
+    """
+    if not (settings.djinni_browser_enabled and settings.djinni_chat_monitor_enabled):
+        return
+    interval = max(15, settings.djinni_chat_poll_seconds)
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            result = await poll_djinni_chat(db)
+            if result.get("alerts_sent") or result.get("messages_new"):
+                logger.info("Djinni chat poll: %s", result)
+        except Exception:
+            logger.exception("Djinni chat poll failed")
+        finally:
+            db.close()
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break
 
 
 async def hourly_report_loop(stop_event: asyncio.Event) -> None:

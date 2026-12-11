@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     djinni_browser_profile_dir: str = ".runtime/djinni-playwright-profile"
     djinni_browser_headless: bool = False
     djinni_browser_timeout_seconds: float = 30.0
+    djinni_chat_monitor_enabled: bool = True
+    djinni_chat_poll_seconds: int = 60
+    djinni_chat_full_sync_minutes: int = 15
     google_calendar_enabled: bool = False
     google_calendar_client_secrets_path: str = ".runtime/google-calendar/client-secrets.json"
     google_calendar_token_path: str = ".runtime/google-calendar/token.json"
