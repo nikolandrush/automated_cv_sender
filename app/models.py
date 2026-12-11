@@ -302,6 +302,7 @@ class DjinniChatMessage(Base):
     sent_at_raw: Mapped[str | None] = mapped_column(String(100))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     alert_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    baseline: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     notified_at: Mapped[datetime | None] = mapped_column(DateTime)
 

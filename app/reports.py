@@ -62,7 +62,18 @@ def collect_hourly_stats(
     needs_attention = sum(1 for app in applications if app.status == "needs_attention")
     submitted = int(db.scalar(select(func.count()).select_from(Application).where(*in_period(Application.submitted_at))) or 0)
     notifications = int(db.scalar(select(func.count()).select_from(Notification).where(*in_period(Notification.created_at))) or 0)
-    chat_messages = int(db.scalar(select(func.count()).select_from(DjinniChatMessage).where(*in_period(DjinniChatMessage.created_at))) or 0)
+    chat_messages = int(
+        db.scalar(
+            select(func.count())
+            .select_from(DjinniChatMessage)
+            .where(
+                *in_period(DjinniChatMessage.created_at),
+                DjinniChatMessage.direction == "incoming",
+                DjinniChatMessage.baseline.is_(False),
+            )
+        )
+        or 0
+    )
     submitted_rows = db.execute(
         select(Application.id, Vacancy.role_title)
         .join(Vacancy, Vacancy.id == Application.vacancy_id)
@@ -100,7 +111,7 @@ def build_hourly_report_text(stats: HourlyStats) -> str:
         f"📝 Draft: {stats.drafts}",
         f"⚠️ Needs attention: {stats.needs_attention}",
         f"🔔 Новых уведомлений: {stats.notifications}",
-        f"💬 Новых сообщений Djinni: {stats.chat_messages}",
+        f"💬 Новых входящих сообщений Djinni: {stats.chat_messages}",
     ]
     if stats.submitted_titles:
         lines.extend(["", "Отправленные:", *[f"• {title}" for title in stats.submitted_titles]])

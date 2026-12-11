@@ -146,6 +146,7 @@ async def sync_djinni_chat(
                     sent_at_raw=message.sent_at_raw,
                     sent_at=message.sent_at,
                     alert_required=alert_required,
+                    baseline=baseline_mode,
                 )
             )
             result["messages_new"] += 1

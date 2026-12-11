@@ -100,5 +100,5 @@ def test_hourly_report_text_contains_all_counters() -> None:
     assert "Релевантных (создано заявок): 4" in text
     assert "серой зоне 0.50–0.79: 2" in text
     assert "Отправлено заявок: 1" in text
-    assert "Новых сообщений Djinni: 3" in text
+    assert "Новых входящих сообщений Djinni: 3" in text
     assert "#9 Data Engineer" in text
