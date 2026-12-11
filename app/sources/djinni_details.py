@@ -117,6 +117,9 @@ _COUNTRY_ALIASES = {
 class DjinniJobDetails:
     location: str | None
     work_format: str | None
+    title: str | None = None
+    company_name: str | None = None
+    description: str | None = None
 
 
 def _clean(value: str | None) -> str | None:
@@ -215,7 +218,19 @@ def parse_job_details(html: str) -> DjinniJobDetails:
         # The page only says that the role is remote, not where the candidate
         # must be located. Record that as a worldwide remote vacancy.
         location = "Worldwide"
-    return DjinniJobDetails(location=location, work_format=work_format)
+    organization = data.get("hiringOrganization")
+    company_name = None
+    if isinstance(organization, dict):
+        company_name = _clean(str(organization.get("name") or "") or None)
+    raw_description = str(data.get("description") or "")
+    description = _clean(_TAG_RE.sub(" ", raw_description)) if raw_description else None
+    return DjinniJobDetails(
+        location=location,
+        work_format=work_format,
+        title=_clean(str(data.get("title") or "") or None),
+        company_name=company_name,
+        description=description,
+    )
 
 
 def fetch_job_details(url: str, *, timeout_seconds: float = 20.0) -> DjinniJobDetails:

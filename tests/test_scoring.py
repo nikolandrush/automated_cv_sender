@@ -1,6 +1,19 @@
 from types import SimpleNamespace
 
+from app.normalization import role_similarity, roles_compatible
 from app.scoring import score_vacancy
+
+
+def test_role_compatibility_rejects_high_character_similarity_without_shared_meaning() -> None:
+    assert role_similarity("AI Engineer", "QA Engineer") >= 0.88
+    assert not roles_compatible("AI Engineer", "QA Engineer")
+    assert role_similarity("Senior Java Engineer", "Senior AI Engineer") >= 0.88
+    assert not roles_compatible("Senior Java Engineer", "Senior AI Engineer")
+
+
+def test_role_compatibility_accepts_real_title_variants() -> None:
+    assert roles_compatible("Senior AI/ML Engineer", "Senior AI ML Engineer II")
+    assert roles_compatible("AI Data Engineer", "Data Engineer")
 
 
 def test_scoring_uses_only_confirmed_evidence_and_blocks_missing_required_term() -> None:

@@ -95,6 +95,8 @@ def test_hourly_report_text_contains_all_counters() -> None:
         submitted_titles=("#9 Data Engineer",),
         chat_messages=3,
         grey_zone_active=11,
+        manual_ready=2,
+        manual_ready_titles=("#10 Senior AI/ML Engineer (DOU)", "#15 AI/ML Engineer (DOU)"),
     )
     text = build_hourly_report_text(stats)
     assert "Новых вакансий: 12" in text
@@ -102,4 +104,7 @@ def test_hourly_report_text_contains_all_counters() -> None:
     assert "серой зоне 0.50–0.79: 2 новых · 11 активных" in text
     assert "Отправлено заявок: 1" in text
     assert "Новых входящих сообщений Djinni: 3" in text
+    assert "Готовы к отправке вручную: 2" in text
     assert "#9 Data Engineer" in text
+    assert "#10 Senior AI/ML Engineer (DOU)" in text
+    assert "Ожидают ручной отправки:" in text

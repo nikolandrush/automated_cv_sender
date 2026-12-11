@@ -3,7 +3,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Company, Vacancy, VacancyPosting
-from app.normalization import normalize_posting_url, normalize_text, role_similarity
+from app.normalization import normalize_posting_url, normalize_text, role_similarity, roles_compatible
+
+
+# Djinni's RSS feed omits the employer name for many items. Treating all of
+# them as one company caused unrelated roles to be fuzzy-matched together.
+PLACEHOLDER_COMPANIES = {"unknown company", "unknown", "n a", "na"}
 from app.sources.base import ParsedPosting
 
 
@@ -52,7 +57,13 @@ def ingest_posting(parsed: ParsedPosting, db: Session) -> tuple[Vacancy | None, 
     if vacancy is None:
         possible = list(db.scalars(select(Vacancy).where(Vacancy.company_id == company.id)))
         ranked = sorted(((role_similarity(parsed.role_title, item.role_title), item) for item in possible), reverse=True, key=lambda pair: pair[0])
-        if ranked and ranked[0][0] >= 0.88:
+        fuzzy_allowed = company_name not in PLACEHOLDER_COMPANIES
+        if (
+            fuzzy_allowed
+            and ranked
+            and ranked[0][0] >= 0.88
+            and roles_compatible(parsed.role_title, ranked[0][1].role_title)
+        ):
             vacancy = None
             suggested_vacancy_id = ranked[0][1].id
             similarity_score = ranked[0][0]

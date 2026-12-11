@@ -33,6 +33,8 @@ class HourlyStats:
     submitted_titles: tuple[str, ...]
     chat_messages: int = 0
     grey_zone_active: int = 0
+    manual_ready: int = 0
+    manual_ready_titles: tuple[str, ...] = ()
 
 
 def _naive_utc_now() -> datetime:
@@ -90,6 +92,23 @@ def collect_hourly_stats(
         .limit(8)
     ).all()
     titles = tuple(f"#{application_id} {title}" for application_id, title in submitted_rows)
+    # Sources without a submission adapter (currently DOU) stay in
+    # ready_for_submission until a human sends them. Surface them explicitly so
+    # they do not disappear from a report that only lists actual submissions.
+    manual_ready_rows = db.execute(
+        select(Application.id, Vacancy.role_title, Application.submission_platform)
+        .join(Vacancy, Vacancy.id == Application.vacancy_id)
+        .where(
+            Application.status == "ready_for_submission",
+            Application.submission_platform != "djinni",
+        )
+        .order_by(Application.created_at.desc())
+        .limit(10)
+    ).all()
+    manual_ready_titles = tuple(
+        f"#{application_id} {title} ({platform.upper()})"
+        for application_id, title, platform in manual_ready_rows
+    )
     return HourlyStats(
         since=since,
         until=until,
@@ -104,6 +123,8 @@ def collect_hourly_stats(
         submitted_titles=titles,
         chat_messages=chat_messages,
         grey_zone_active=grey_active,
+        manual_ready=len(manual_ready_rows),
+        manual_ready_titles=manual_ready_titles,
     )
 
 
@@ -121,9 +142,12 @@ def build_hourly_report_text(stats: HourlyStats) -> str:
         f"⚠️ Needs attention: {stats.needs_attention}",
         f"🔔 Новых уведомлений: {stats.notifications}",
         f"💬 Новых входящих сообщений Djinni: {stats.chat_messages}",
+        f"📨 Готовы к отправке вручную: {stats.manual_ready}",
     ]
     if stats.submitted_titles:
         lines.extend(["", "Отправленные:", *[f"• {title}" for title in stats.submitted_titles]])
+    if stats.manual_ready_titles:
+        lines.extend(["", "Ожидают ручной отправки:", *[f"• {title}" for title in stats.manual_ready_titles]])
     return "\n".join(lines)
 
 

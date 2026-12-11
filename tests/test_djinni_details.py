@@ -51,6 +51,23 @@ def test_missing_json_ld_returns_unknown_details() -> None:
     assert details.work_format is None
 
 
+def test_parses_company_title_and_description_from_json_ld() -> None:
+    details = parse_job_details(
+        _page(
+            {
+                "@type": "JobPosting",
+                "title": "AI Engineer",
+                "hiringOrganization": {"@type": "Organization", "name": "WEBXLOO"},
+                "description": "<p>Build <b>AI</b> workflows with PHP.</p>",
+                "jobLocationType": "TELECOMMUTE",
+            }
+        )
+    )
+    assert details.title == "AI Engineer"
+    assert details.company_name == "WEBXLOO"
+    assert details.description == "Build AI workflows with PHP."
+
+
 def test_visible_text_can_support_several_work_formats() -> None:
     html = (
         '<html><body><script type="application/ld+json">'

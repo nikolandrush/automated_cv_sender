@@ -28,6 +28,62 @@ def role_similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, normalize_text(left), normalize_text(right)).ratio()
 
 
+# Seniority, employment form and generic role nouns do not identify a role on
+# their own. They are ignored when checking whether two similar-looking titles
+# describe the same kind of work.
+ROLE_NOISE_TERMS = {
+    "senior",
+    "junior",
+    "middle",
+    "mid",
+    "lead",
+    "principal",
+    "staff",
+    "head",
+    "chief",
+    "intern",
+    "trainee",
+    "engineer",
+    "developer",
+    "programmer",
+    "manager",
+    "specialist",
+    "architect",
+    "analyst",
+    "officer",
+    "director",
+    "consultant",
+    "designer",
+    "administrator",
+    "assistant",
+    "and",
+    "of",
+    "the",
+    "for",
+    "in",
+}
+
+
+def role_terms(value: str | None) -> set[str]:
+    """Return the meaningful words of a role title.
+
+    Character-level similarity alone treats ``AI Engineer`` and ``QA Engineer``
+    as a 0.91 match. Requiring at least one shared meaningful word prevents
+    these false identity collisions.
+    """
+    return {
+        token
+        for token in normalize_text(value or "").split()
+        if len(token) > 1 and token not in ROLE_NOISE_TERMS
+    }
+
+
+def roles_compatible(left: str | None, right: str | None) -> bool:
+    left_terms = role_terms(left)
+    right_terms = role_terms(right)
+    return bool(left_terms and right_terms and left_terms & right_terms)
+
+
 def normalize_posting_url(value: str | None) -> str | None:
     if not value:
         return None
