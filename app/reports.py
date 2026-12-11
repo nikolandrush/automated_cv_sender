@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.grey_zone import ACTIVE_STATUSES, parse_confidence
 from app.models import Application, DjinniChatMessage, Notification, Vacancy, VacancyPosting
 from app.telegram import send_telegram_message
 
@@ -31,6 +32,7 @@ class HourlyStats:
     notifications: int
     submitted_titles: tuple[str, ...]
     chat_messages: int = 0
+    grey_zone_active: int = 0
 
 
 def _naive_utc_now() -> datetime:
@@ -58,6 +60,12 @@ def collect_hourly_stats(
     applications = list(db.scalars(select(Application).where(*in_period(Application.created_at))))
     relevant = len(applications)
     grey = sum(1 for app in applications if (confidence := _confidence(app.notes)) is not None and grey_zone_min <= confidence <= grey_zone_max)
+    active_applications = list(db.scalars(select(Application).where(Application.status.in_(ACTIVE_STATUSES))))
+    grey_active = sum(
+        1
+        for app in active_applications
+        if (confidence := parse_confidence(app.notes)) is not None and grey_zone_min <= confidence <= grey_zone_max
+    )
     drafts = sum(1 for app in applications if app.status == "draft")
     needs_attention = sum(1 for app in applications if app.status == "needs_attention")
     submitted = int(db.scalar(select(func.count()).select_from(Application).where(*in_period(Application.submitted_at))) or 0)
@@ -95,6 +103,7 @@ def collect_hourly_stats(
         notifications=notifications,
         submitted_titles=titles,
         chat_messages=chat_messages,
+        grey_zone_active=grey_active,
     )
 
 
@@ -106,7 +115,7 @@ def build_hourly_report_text(stats: HourlyStats) -> str:
         f"🆕 Новых вакансий: {stats.new_vacancies}",
         f"📥 Новых публикаций: {stats.new_postings}",
         f"🎯 Релевантных (создано заявок): {stats.relevant_applications}",
-        f"🟡 В серой зоне 0.50–0.79: {stats.grey_zone_applications}",
+        f"🟡 В серой зоне 0.50–0.79: {stats.grey_zone_applications} новых · {stats.grey_zone_active} активных",
         f"✅ Отправлено заявок: {stats.submitted}",
         f"📝 Draft: {stats.drafts}",
         f"⚠️ Needs attention: {stats.needs_attention}",

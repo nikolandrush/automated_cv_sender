@@ -94,11 +94,12 @@ def test_hourly_report_text_contains_all_counters() -> None:
         notifications=5,
         submitted_titles=("#9 Data Engineer",),
         chat_messages=3,
+        grey_zone_active=11,
     )
     text = build_hourly_report_text(stats)
     assert "Новых вакансий: 12" in text
     assert "Релевантных (создано заявок): 4" in text
-    assert "серой зоне 0.50–0.79: 2" in text
+    assert "серой зоне 0.50–0.79: 2 новых · 11 активных" in text
     assert "Отправлено заявок: 1" in text
     assert "Новых входящих сообщений Djinni: 3" in text
     assert "#9 Data Engineer" in text

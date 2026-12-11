@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.cover_letter import build_cover_letter
 from app.db import engine
+from app.grey_zone import backfill_application_confidence, send_grey_zone_backfill_digest
 from app.ingestion import PostingIdentityConflict, ingest_posting
 from app.models import AgentRun, Application, ApplicationStatus, ApplicationStatusHistory, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
 from app.resume_generator import AdaptedResumeProvider
@@ -371,6 +372,11 @@ class AgentOrchestrator:
             draft_review = self.reevaluate_drafts()
             if draft_review.get("promoted"):
                 summary["drafts_promoted"] = int(draft_review["promoted"])
+            confidence_backfill = backfill_application_confidence(self.db)
+            if confidence_backfill.get("confidence_backfilled"):
+                summary["grey_zone_confidence_backfilled"] = int(confidence_backfill["confidence_backfilled"])
+            if send_grey_zone_backfill_digest(self.db):
+                summary["grey_zone_digest_sent"] = 1
             run.status = "completed"
             run.summary = summary
             run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
