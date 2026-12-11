@@ -1,12 +1,20 @@
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 
 from app.config import settings
 from app.autonomy import AgentOrchestrator
 from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
+from app.reports import send_hourly_report
 
 logger = logging.getLogger(__name__)
+
+
+def _seconds_until_next_hour() -> float:
+    now = datetime.now(timezone.utc)
+    next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    return max(1.0, (next_hour - now).total_seconds())
 
 
 async def autonomous_loop(stop_event: asyncio.Event) -> None:
@@ -27,3 +35,22 @@ async def autonomous_loop(stop_event: asyncio.Event) -> None:
         except asyncio.TimeoutError:
             continue
 
+
+
+async def hourly_report_loop(stop_event: asyncio.Event) -> None:
+    """Send the previous hour's Telegram statistics at the top of every hour."""
+    if not settings.telegram_hourly_report_enabled:
+        return
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=_seconds_until_next_hour())
+        except asyncio.TimeoutError:
+            db = SessionLocal()
+            try:
+                send_hourly_report(db)
+            except Exception:
+                logger.exception("Hourly Telegram report failed")
+            finally:
+                db.close()
+        except asyncio.CancelledError:
+            break

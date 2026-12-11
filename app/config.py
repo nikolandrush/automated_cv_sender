@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     telegram_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    telegram_hourly_report_enabled: bool = True
+    telegram_grey_zone_min: float = 0.50
+    telegram_grey_zone_max: float = 0.79
     dou_automation_consent: bool = False
     local_llm_enabled: bool = False
     local_llm_base_url: str = "http://127.0.0.1:11434"

@@ -73,3 +73,19 @@ td { font-size:15px; }
   .topbar-actions { flex-direction:column; }
   .topbar-actions .language-picker, .topbar-actions .status-pill, .topbar-actions button { width:100%; }
 }
+
+
+.agent-progress { margin-top:14px; border:1px solid var(--line); background:#0b1118; border-radius:10px; padding:14px; }
+.agent-progress-head { display:flex; align-items:center; gap:10px; }
+.agent-progress-head strong { flex:1; }
+#agent-progress-timer { font-variant-numeric:tabular-nums; color:var(--muted); font-size:13px; }
+.agent-spinner { width:16px; height:16px; border:2px solid rgba(255,255,255,.18); border-top-color:var(--accent); border-radius:50%; animation:agent-spin .8s linear infinite; }
+.agent-progress-track { height:4px; background:rgba(255,255,255,.08); border-radius:99px; overflow:hidden; margin-top:12px; }
+.agent-progress-track span { display:block; width:36%; height:100%; background:var(--accent); border-radius:99px; animation:agent-slide 1.2s ease-in-out infinite; }
+.agent-progress.completed .agent-spinner { animation:none; border-color:var(--accent); background:var(--accent); }
+.agent-progress.completed .agent-progress-track span { width:100%; animation:none; }
+.agent-progress.failed .agent-spinner { animation:none; border-color:#ef6b6b; }
+.agent-progress.failed .agent-progress-track span { width:100%; background:#ef6b6b; animation:none; }
+.agent-progress button, button[disabled] { opacity:.65; cursor:not-allowed; }
+@keyframes agent-spin { to { transform:rotate(360deg); } }
+@keyframes agent-slide { 0% { transform:translateX(-110%); } 100% { transform:translateX(310%); } }

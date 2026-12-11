@@ -3,9 +3,9 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const state = { health: null, companies: [], vacancies: [], postings: [], applications: [], resumes: [], sources: [], searchProfiles: [], benchmarks: null, interviews: [], calendarSettings: null, calendarStatus: null, verification: null, observability: null, agent: null, notifications: [] };
 const languageLabels = {
-  en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', benchmarks: 'Benchmarks', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle' },
-  uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', benchmarks: 'Бенчмарки', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл' },
-  ru: { overview: 'Обзор', vacancies: 'Вакансии', applications: 'Отклики', resumes: 'Резюме', sources: 'Источники', benchmarks: 'Бенчмарки', interviews: 'Собеседования', workspace: 'ЛИЧНОЕ ПРОСТРАНСТВО', checking: 'Проверка подключения к backend…', connected: 'Подключено к API приложения', unavailable: 'Backend недоступен', online: 'API работает', offline: 'API недоступен', refresh: 'Обновить', run: 'Запустить цикл' },
+  en: { overview: 'Overview', vacancies: 'Vacancies', applications: 'Applications', resumes: 'Resumes', sources: 'Sources', benchmarks: 'Benchmarks', interviews: 'Interviews', workspace: 'PERSONAL WORKSPACE', checking: 'Checking backend connection…', connected: 'Connected to the application API', unavailable: 'Backend unavailable', online: 'API online', offline: 'API unavailable', refresh: 'Refresh', run: 'Run cycle', running: 'Running…', cycleStarted: 'Cycle started', cycleWorking: 'Collecting sources and checking stored vacancies…', cycleDone: 'Cycle completed', cycleFailed: 'Cycle failed' },
+  uk: { overview: 'Огляд', vacancies: 'Вакансії', applications: 'Відгуки', resumes: 'Резюме', sources: 'Джерела', benchmarks: 'Бенчмарки', interviews: 'Співбесіди', workspace: 'ОСОБИСТИЙ ПРОСТІР', checking: 'Перевірка зʼєднання з backend…', connected: 'Підключено до API застосунку', unavailable: 'Backend недоступний', online: 'API працює', offline: 'API недоступний', refresh: 'Оновити', run: 'Запустити цикл', running: 'Виконується…', cycleStarted: 'Цикл запущено', cycleWorking: 'Збираю джерела та перевіряю збережені вакансії…', cycleDone: 'Цикл завершено', cycleFailed: 'Помилка циклу' },
+  ru: { overview: 'Обзор', vacancies: 'Вакансии', applications: 'Отклики', resumes: 'Резюме', sources: 'Источники', benchmarks: 'Бенчмарки', interviews: 'Собеседования', workspace: 'ЛИЧНОЕ ПРОСТРАНСТВО', checking: 'Проверка подключения к backend…', connected: 'Подключено к API приложения', unavailable: 'Backend недоступен', online: 'API работает', offline: 'API недоступен', refresh: 'Обновить', run: 'Запустить цикл', running: 'Выполняется…', cycleStarted: 'Цикл запущен', cycleWorking: 'Собираю источники и проверяю сохранённые вакансии…', cycleDone: 'Цикл завершён', cycleFailed: 'Ошибка цикла' },
 };
 let currentLanguage = localStorage.getItem('job-search-language') || 'uk';
 let authenticated = false;
@@ -16,7 +16,7 @@ function applyLanguage() {
   $('#language-select').value = currentLanguage;
   $('#workspace-label').textContent = languageText('workspace');
   $('#refresh').textContent = languageText('refresh');
-  $('#run-agent').textContent = languageText('run');
+  if (!$('#run-agent').disabled) $('#run-agent').textContent = languageText('run');
   const labels = { overview: 'overview', vacancies: 'vacancies', applications: 'applications', resumes: 'resumes', sources: 'sources', benchmarks: 'benchmarks', interviews: 'interviews' };
   $$('.nav-item').forEach((button) => { const key = labels[button.dataset.view]; button.textContent = languageText(key); });
   const active = $('.nav-item.active')?.dataset.view || 'overview';
@@ -149,6 +149,74 @@ function showDashboard() {
   $('#logout').classList.remove('hidden');
 }
 
+let agentProgressTimer = null;
+let agentProgressPoll = null;
+let agentProgressStartedAt = 0;
+
+function formatSeconds(total) {
+  const seconds = Math.max(0, Math.floor(total));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function agentSummaryText(summary) {
+  const submission = summary.submission || {};
+  const lines = [
+    `✅ ${languageText('cycleDone')}`,
+    `Sources checked: ${summary.sources_checked ?? 0}`,
+    `Postings seen: ${summary.postings_seen ?? 0}`,
+    `Postings ingested: ${summary.postings_ingested ?? 0}`,
+    `Applications prepared: ${summary.applications_prepared ?? 0}`,
+    `Stored vacancies checked: ${summary.stored_vacancies_checked ?? 0}`,
+    `Drafts promoted: ${summary.drafts_promoted ?? 0}`,
+    `Notifications: ${summary.notifications_created ?? 0}`,
+    `Submission: attempted ${submission.attempted ?? 0}, submitted ${submission.submitted ?? 0}, blocked ${submission.blocked ?? 0}`,
+  ];
+  return lines.join('\n');
+}
+
+function startAgentProgress() {
+  const button = $('#run-agent');
+  const progress = $('#agent-progress');
+  button.disabled = true;
+  button.textContent = languageText('running');
+  progress.classList.remove('hidden', 'completed', 'failed');
+  $('#agent-progress-title').textContent = languageText('cycleStarted');
+  $('#agent-progress-detail').textContent = languageText('cycleWorking');
+  $('#agent-progress-timer').textContent = '00:00';
+  agentProgressStartedAt = Date.now();
+  clearInterval(agentProgressTimer);
+  clearInterval(agentProgressPoll);
+  agentProgressTimer = setInterval(() => {
+    $('#agent-progress-timer').textContent = formatSeconds((Date.now() - agentProgressStartedAt) / 1000);
+  }, 500);
+  agentProgressPoll = setInterval(async () => {
+    try {
+      const status = await api('/api/agent/status');
+      const latest = status.latest_run;
+      if (latest?.status === 'running') {
+        $('#agent-progress-title').textContent = `${languageText('cycleStarted')} · run #${latest.id}`;
+        $('#agent-progress-detail').textContent = `${languageText('cycleWorking')} (${latest.id})`;
+      }
+    } catch (_) { /* progress polling must not affect the running cycle */ }
+  }, 2500);
+}
+
+function finishAgentProgress(ok, detail) {
+  clearInterval(agentProgressTimer);
+  clearInterval(agentProgressPoll);
+  agentProgressTimer = null;
+  agentProgressPoll = null;
+  const progress = $('#agent-progress');
+  const button = $('#run-agent');
+  progress.classList.toggle('completed', ok);
+  progress.classList.toggle('failed', !ok);
+  $('#agent-progress-title').textContent = ok ? languageText('cycleDone') : languageText('cycleFailed');
+  $('#agent-progress-timer').textContent = formatSeconds((Date.now() - agentProgressStartedAt) / 1000);
+  if (detail) $('#agent-progress-detail').textContent = detail;
+  button.disabled = false;
+  button.textContent = languageText('run');
+}
+
 async function submitLogin(event) {
   event.preventDefault();
   const formElement = event.currentTarget;
@@ -206,9 +274,20 @@ $('#search-profiles-list').addEventListener('click', async (event) => {
 });
 $('#refresh').addEventListener('click', loadDashboardSafe);
 $('#run-agent').addEventListener('click', async () => {
+  if ($('#run-agent').disabled) return;
   const output = $('#agent-result');
-  output.classList.remove('hidden'); output.textContent = 'Running monitoring cycle…';
-  try { output.textContent = JSON.stringify(await api('/api/agent/run', { method: 'POST' }), null, 2); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
+  output.classList.remove('hidden');
+  output.textContent = '⏳ ' + languageText('cycleWorking');
+  startAgentProgress();
+  try {
+    const summary = await api('/api/agent/run', { method: 'POST' });
+    finishAgentProgress(true, agentSummaryText(summary));
+    output.textContent = agentSummaryText(summary);
+    await loadDashboardSafe();
+  } catch (error) {
+    finishAgentProgress(false, error.message);
+    output.textContent = `❌ ${languageText('cycleFailed')}: ${error.message}`;
+  }
 });
 $$('[data-modal]').forEach((button) => button.addEventListener('click', () => $(`#${button.dataset.modal}`).showModal()));
 $$('[data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));

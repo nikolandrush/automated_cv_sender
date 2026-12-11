@@ -2,6 +2,9 @@ from app import telegram
 
 
 class _Response:
+    status_code = 200
+    text = '{"ok": true}'
+
     def raise_for_status(self) -> None:
         return None
 
@@ -50,3 +53,50 @@ def test_send_posts_to_the_configured_chat(monkeypatch) -> None:
     assert calls[0]["url"] == "https://api.telegram.org/bot123:abc/sendMessage"
     assert calls[0]["json"]["chat_id"] == "@review_channel"
     assert calls[0]["json"]["text"] == "hello"
+
+
+def test_grey_zone_message_contains_confidence_and_status() -> None:
+    text = telegram.build_grey_zone_message(
+        application_id=77,
+        title="AI Engineer",
+        company="Acme",
+        location="Ukraine",
+        work_format="remote",
+        score=72,
+        confidence=0.63,
+        threshold=80,
+        resume_profile="Applied AI",
+        status="draft",
+        reason="score 72 ниже порога автоотправки 80",
+        url="https://djinni.co/jobs/77/",
+    )
+    assert "СЕРАЯ ЗОНА (63.0%)" in text
+    assert "Application: #77" in text
+    assert "0.50–0.79" in text
+    assert "https://djinni.co/jobs/77/" in text
+
+
+def test_hourly_report_text_contains_all_counters() -> None:
+    from datetime import datetime
+
+    from app.reports import HourlyStats, build_hourly_report_text
+
+    stats = HourlyStats(
+        since=datetime(2026, 12, 11, 10, 0),
+        until=datetime(2026, 12, 11, 11, 0),
+        new_vacancies=12,
+        new_postings=25,
+        relevant_applications=4,
+        grey_zone_applications=2,
+        submitted=1,
+        drafts=3,
+        needs_attention=1,
+        notifications=5,
+        submitted_titles=("#9 Data Engineer",),
+    )
+    text = build_hourly_report_text(stats)
+    assert "Новых вакансий: 12" in text
+    assert "Релевантных (создано заявок): 4" in text
+    assert "серой зоне 0.50–0.79: 2" in text
+    assert "Отправлено заявок: 1" in text
+    assert "#9 Data Engineer" in text

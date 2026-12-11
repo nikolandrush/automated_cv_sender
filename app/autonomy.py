@@ -21,10 +21,17 @@ from app.semantic_matching import match_vacancy
 from app.sources.djinni_details import fetch_job_details
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
-from app.telegram import build_vacancy_message, send_telegram_message
+from app.telegram import build_grey_zone_message, build_vacancy_message, send_telegram_message
 
 
 AUTONOMOUS_LOCK_KEY = 73194201
+
+
+def _top_match_confidence(matching: dict[str, object]) -> float:
+    ranking = matching.get("ranking") or []
+    eligible = [item for item in ranking if isinstance(item, dict) and item.get("status") == "ELIGIBLE"]
+    pool = eligible or [item for item in ranking if isinstance(item, dict)]
+    return max((float(item.get("score", 0.0)) for item in pool), default=0.0)
 
 
 @dataclass(frozen=True)
@@ -157,9 +164,34 @@ class AgentOrchestrator:
             review_reason = f"score {score.score} ниже порога автоотправки {auto_submit_threshold}"
         else:
             review_reason = ""
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; submission requires authenticated {platform} flow.")
+        match_confidence = _top_match_confidence(matching)
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.commit()
+        grey_zone_sent = False
+        if settings.telegram_grey_zone_min <= match_confidence <= settings.telegram_grey_zone_max:
+            grey_message = build_grey_zone_message(
+                application_id=application.id,
+                title=vacancy.role_title,
+                company=getattr(getattr(vacancy, "company", None), "name", None),
+                location=vacancy.location,
+                work_format=vacancy.work_format,
+                score=score.score,
+                confidence=match_confidence,
+                threshold=auto_submit_threshold,
+                resume_profile=profile.name,
+                status=status,
+                reason=review_reason,
+                url=posting.application_url or posting.posting_url,
+                platform=platform,
+            )
+            grey_zone_sent = send_telegram_message(grey_message)
+            if notify:
+                self._notify_once(
+                    "grey_zone_vacancy",
+                    f"Grey zone vacancy: {vacancy.role_title}",
+                    f"Application #{application.id} created with matching confidence {match_confidence:.3f}. {review_reason}",
+                )
         if not auto_submit:
             company = getattr(getattr(vacancy, "company", None), "name", None)
             message = build_vacancy_message(
@@ -174,7 +206,8 @@ class AgentOrchestrator:
                 url=posting.application_url or posting.posting_url,
                 platform=platform,
             )
-            send_telegram_message(message)
+            if not grey_zone_sent:
+                send_telegram_message(message)
             if notify:
                 self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", f"Draft application created with suggested CV {profile.name}. {review_reason}. It will not be submitted automatically; review it in the application list and promote it to ready_for_submission to submit.")
             return "review_draft"

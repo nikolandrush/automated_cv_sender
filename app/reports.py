@@ -1,0 +1,108 @@
+"""Periodic Telegram reports built from the durable PostgreSQL audit trail."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import Application, Notification, Vacancy, VacancyPosting
+from app.telegram import send_telegram_message
+
+
+_SCORE_RE = re.compile(r"(?:^|;\s*)score=(\d+)")
+_CONFIDENCE_RE = re.compile(r"(?:^|;\s*)match_confidence=([0-9.]+)")
+
+
+@dataclass(frozen=True)
+class HourlyStats:
+    since: datetime
+    until: datetime
+    new_vacancies: int
+    new_postings: int
+    relevant_applications: int
+    grey_zone_applications: int
+    submitted: int
+    drafts: int
+    needs_attention: int
+    notifications: int
+    submitted_titles: tuple[str, ...]
+
+
+def _naive_utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _confidence(notes: str | None) -> float | None:
+    match = _CONFIDENCE_RE.search(notes or "")
+    return float(match.group(1)) if match else None
+
+
+def collect_hourly_stats(
+    db: Session,
+    *,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    grey_zone_min: float = 0.5,
+    grey_zone_max: float = 0.79,
+) -> HourlyStats:
+    until = until or _naive_utc_now()
+    since = since or (until - timedelta(hours=1))
+    in_period = lambda column: (column >= since, column < until)  # noqa: E731
+    new_vacancies = int(db.scalar(select(func.count()).select_from(Vacancy).where(*in_period(Vacancy.created_at))) or 0)
+    new_postings = int(db.scalar(select(func.count()).select_from(VacancyPosting).where(*in_period(VacancyPosting.first_seen_at))) or 0)
+    applications = list(db.scalars(select(Application).where(*in_period(Application.created_at))))
+    relevant = len(applications)
+    grey = sum(1 for app in applications if (confidence := _confidence(app.notes)) is not None and grey_zone_min <= confidence <= grey_zone_max)
+    drafts = sum(1 for app in applications if app.status == "draft")
+    needs_attention = sum(1 for app in applications if app.status == "needs_attention")
+    submitted = int(db.scalar(select(func.count()).select_from(Application).where(*in_period(Application.submitted_at))) or 0)
+    notifications = int(db.scalar(select(func.count()).select_from(Notification).where(*in_period(Notification.created_at))) or 0)
+    submitted_rows = db.execute(
+        select(Application.id, Vacancy.role_title)
+        .join(Vacancy, Vacancy.id == Application.vacancy_id)
+        .where(*in_period(Application.submitted_at))
+        .order_by(Application.submitted_at.desc())
+        .limit(8)
+    ).all()
+    titles = tuple(f"#{application_id} {title}" for application_id, title in submitted_rows)
+    return HourlyStats(
+        since=since,
+        until=until,
+        new_vacancies=new_vacancies,
+        new_postings=new_postings,
+        relevant_applications=relevant,
+        grey_zone_applications=grey,
+        submitted=submitted,
+        drafts=drafts,
+        needs_attention=needs_attention,
+        notifications=notifications,
+        submitted_titles=titles,
+    )
+
+
+def build_hourly_report_text(stats: HourlyStats) -> str:
+    lines = [
+        "📊 Отчёт за час",
+        f"Период: {stats.since:%d.%m %H:%M}–{stats.until:%H:%M} UTC",
+        "",
+        f"🆕 Новых вакансий: {stats.new_vacancies}",
+        f"📥 Новых публикаций: {stats.new_postings}",
+        f"🎯 Релевантных (создано заявок): {stats.relevant_applications}",
+        f"🟡 В серой зоне 0.50–0.79: {stats.grey_zone_applications}",
+        f"✅ Отправлено заявок: {stats.submitted}",
+        f"📝 Draft: {stats.drafts}",
+        f"⚠️ Needs attention: {stats.needs_attention}",
+        f"🔔 Новых уведомлений: {stats.notifications}",
+    ]
+    if stats.submitted_titles:
+        lines.extend(["", "Отправленные:", *[f"• {title}" for title in stats.submitted_titles]])
+    return "\n".join(lines)
+
+
+def send_hourly_report(db: Session, *, since: datetime | None = None, until: datetime | None = None) -> bool:
+    stats = collect_hourly_stats(db, since=since, until=until)
+    return send_telegram_message(build_hourly_report_text(stats))

@@ -48,6 +48,39 @@ def build_vacancy_message(
     return "\n".join(lines)
 
 
+def build_grey_zone_message(
+    *,
+    application_id: int,
+    title: str,
+    company: str | None,
+    location: str | None,
+    work_format: str | None,
+    score: int,
+    confidence: float,
+    threshold: int,
+    resume_profile: str,
+    status: str,
+    reason: str,
+    url: str | None,
+    platform: str = "djinni",
+) -> str:
+    details = " · ".join(filter(None, [location, work_format])) or "не указано"
+    lines = [
+        f"🟡 СЕРАЯ ЗОНА ({confidence * 100:.1f}%): {platform.upper()}",
+        f"Вакансия: {title}",
+        f"Компания: {company or 'не указана'}",
+        f"Локация: {details}",
+        f"Application: #{application_id} · статус: {status}",
+        f"Score вакансии: {score}/100 (порог автоотправки: {threshold})",
+        f"Уверенность matching: {confidence * 100:.1f}% (зона 0.50–0.79)",
+        f"CV: {resume_profile}",
+        f"Причина: {reason}",
+    ]
+    if url:
+        lines.append(f"Ссылка: {url}")
+    return "\n".join(lines)
+
+
 def send_telegram_message(text: str, *, timeout_seconds: float = 10.0) -> bool:
     """Send one message to the configured chat/channel.
 
@@ -66,6 +99,9 @@ def send_telegram_message(text: str, *, timeout_seconds: float = 10.0) -> bool:
             },
             timeout=timeout_seconds,
         )
+        if response.status_code >= 400:
+            logger.error("Telegram rejected message: %s %s", response.status_code, response.text[:500])
+            return False
         response.raise_for_status()
         payload = response.json()
         return bool(payload.get("ok"))
