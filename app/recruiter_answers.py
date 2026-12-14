@@ -113,22 +113,23 @@ _RULES: list[tuple[str, str, str]] = [
         "I combine applied ML/NLP depth with production backend ownership: Python/FastAPI/PostgreSQL, RAG and LLM orchestration, and end-to-end delivery of AI services. I focus on evidence-grounded systems rather than prompt-only demos.",
         "knowledge base: candidate profile",
     ),
-    # Years of experience. Four years is the conservative CV chronology
-    # (SoftTeco Jul 2021–Dec 2025, ExpoPlatform Sep 2025–present).
+    # Years of experience: 10+ years total commercial ML/AI experience
+    # (contract/freelance ML engineering from Oct 2016, SoftTeco Jul 2021–Dec
+    # 2025, ExpoPlatform Sep 2025–present), per the master CV chronology.
     (
         r"how many years|скільки років|years of.*(experience|python|ml|data)",
-        "4",
-        "CV chronology: Jul 2021–present",
+        "10",
+        "CV chronology: Oct 2016–present (master resume)",
     ),
     (
         r"commercial experience",
-        "4+ years of commercial AI/ML and Python experience (July 2021–present).",
-        "CV chronology: Jul 2021–present",
+        "10+ years of commercial AI/ML and Python experience (2016–present), including 4+ years focused on LLM/GenAI and RAG engineering since 2021.",
+        "CV chronology: Oct 2016–present (master resume)",
     ),
     # Generic AI/LLM/NLP experience questions.
     (
         r"experience.*(ai|llm|nlp|generative)|(ai|llm|nlp).*experience",
-        "Yes — 4+ years of commercial AI/ML experience with NLP, LLM applications, RAG, recommendation and forecasting systems.",
+        "Yes — 10+ years of commercial AI/ML experience overall, including 4+ years focused on LLM applications, RAG, recommendation and forecasting systems.",
         "CV chronology and knowledge base",
     ),
 ]
@@ -164,7 +165,7 @@ def resolve_answer(question: str, *, options: list[str] | None = None, field_typ
             return Answer(answer, source)
     # A numeric field with a general experience question still expects years.
     if (field_type or "").casefold() == "number" and _has(r"experience|досвід", text):
-        return Answer("4", "CV chronology: Jul 2021–present")
+        return Answer("10", "CV chronology: Oct 2016–present (master resume)")
     return None
 
 

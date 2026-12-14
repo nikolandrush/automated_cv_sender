@@ -9,12 +9,12 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-Applied AI Engineer building NLP and LLM-powered products, retrieval systems, recommendation services, and forecasting workflows. Strongest experience covers Python, SQL/PostgreSQL, FastAPI, LangGraph, LangChain, embeddings, hybrid retrieval, local Ollama inference, and evidence-grounded AI service design.
+Applied AI Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years focused on LLM-powered products, retrieval systems, recommendation services, and forecasting workflows since 2021. Strongest experience covers Python, SQL/PostgreSQL, FastAPI, LangGraph, LangChain, embeddings, hybrid retrieval, local Ollama inference, and evidence-grounded AI service design.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
 |---|---|---|
-| Backend | Python, SQL, PostgreSQL, FastAPI, REST, async Python | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Jul 2025–Present |
+| Backend | Python, SQL, PostgreSQL, FastAPI, REST, async Python | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Sep 2025–Present |
 | Applied AI/NLP | NLP, classification, summarisation, entity extraction, clustering, forecasting | SoftTeco and portfolio projects |
 | LLM engineering | OpenAI API, Ollama, Qwen, LangChain, LangGraph, LlamaIndex | AI Event Assistant and portfolio projects |
 | Retrieval | Embeddings, RAG, dense+sparse retrieval, CrossEncoder, Qdrant, pgvector, Weaviate, Neo4j | RAG Service and portfolio projects |
@@ -30,11 +30,16 @@ Applied AI Engineer building NLP and LLM-powered products, retrieval systems, re
 
 #### SoftTeco — Machine Learning Engineer
 **Jul 2021–Dec 2025**
-- Worked on applied ML/NLP, document processing, RAG prototypes, recommendation logic, and Python data workflows.
+- Delivered a sequence of client ML projects: computer-vision classification (skin-lesion imaging), an LlamaIndex-based company-knowledge chatbot, a crypto transaction assistant (LangChain/GraphQL), a correspondence-analysis chatbot (fine-tuned ModernBERT, Neo4j/Weaviate), and the SPEKTR news-forecasting pipeline (see Selected Projects).
+- Combined applied ML/NLP with document processing, RAG prototypes, recommendation logic, and Python data workflows.
 
 #### MeYes — Head of Artificial Intelligence
 **Feb 2024–Jun 2024**
-- Led artificial-intelligence work across applied AI initiatives.
+- Led AI/ML direction for a telehealth nutrition-planning product: rule-based personalised meal plans enhanced with a RAG layer (LlamaIndex) on AWS.
+
+#### Earlier Machine Learning Engineering — Contract/Freelance Projects
+**2016–2021**
+- Computer vision, NLP, and chatbot projects (document classification, dialogue systems, text parsing, image labelling, spam detection, time-series forecasting); full chronology in the master CV.
 
 ### Selected Projects
 #### AI Event Assistant — Event-Tech Platform

@@ -9,15 +9,15 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-AI Platform and Inference Engineer working across model-serving integrations, local LLM execution, retrieval infrastructure, data pipelines, resource lifecycle management, caching, and defensive service design. Strongest experience includes Ollama/Qwen routing, model metadata and mismatch safeguards, PostgreSQL-backed state, FastAPI services, RAG/recommendation pipelines, retries, thresholds, access boundaries, and explainable failure handling.
+AI Platform and Inference Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years working across model-serving integrations, local LLM execution, retrieval infrastructure, data pipelines, resource lifecycle management, caching, and defensive service design since 2021. Strongest experience includes Ollama/Qwen routing, model metadata and mismatch safeguards, PostgreSQL-backed state, FastAPI services, RAG/recommendation pipelines, retries, thresholds, access boundaries, and explainable failure handling.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
 |---|---|---|
-| Inference/runtime | Ollama, Qwen, OpenAI API, local/hosted boundaries, model routing, retries, caching, VRAM-aware lifecycle | SPEKTR and Pugach projects |
-| Platform/backend | Python, FastAPI, async Python, PostgreSQL, SQL, REST, Docker | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Jul 2025–Present |
+| Inference/runtime | Ollama, Qwen, OpenAI API, local/hosted boundaries, model routing, retries, caching, VRAM-aware lifecycle | SPEKTR and confidential defense-sector retrieval projects |
+| Platform/backend | Python, FastAPI, async Python, PostgreSQL, SQL, REST, Docker | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Sep 2025–Present |
 | Retrieval infrastructure | RAG, embeddings, Qdrant, pgvector, Weaviate, Neo4j, LangChain, LangGraph | ExpoPlatform RAG and portfolio projects |
-| Reliability/control | Checkpointing, provenance, model metadata, mismatch detection, access filtering, thresholds | AI Event Assistant, SPEKTR, and Pugach |
+| Reliability/control | Checkpointing, provenance, model metadata, mismatch detection, access filtering, thresholds | AI Event Assistant, SPEKTR, and confidential defense-sector retrieval work |
 | Data/engineering | pandas, NumPy, scikit-learn, Git, Airflow, Databricks | ML platform and data projects |
 | Cloud/deployment | AWS ECS/Fargate, ECR, CloudWatch, Secrets Manager, Bitbucket Pipelines | AI Event Assistant Apr–Sep 2026 |
 
@@ -30,11 +30,16 @@ AI Platform and Inference Engineer working across model-serving integrations, lo
 
 #### SoftTeco — Machine Learning Engineer
 **Jul 2021–Dec 2025**
-- Worked on applied ML/NLP, data processing, retrieval, and API-oriented engineering.
+- Delivered applied ML/NLP, data processing, retrieval, and API-oriented engineering across a sequence of client projects, including the SPEKTR news-forecasting pipeline with local Ollama/Qwen model routing and VRAM-aware lifecycle management (see Selected Projects).
+- Additional confidential contract engineering for defense-sector clients: local/hosted retrieval provider routing, model metadata and mismatch safeguards, and offline-fallback inference paths. Employer, project names and operational details withheld.
 
 #### MeYes — Head of Artificial Intelligence
 **Feb 2024–Jun 2024**
-- Led artificial-intelligence work across applied AI initiatives.
+- Led AI/ML direction for a telehealth nutrition-planning product: rule-based personalised meal plans enhanced with a RAG layer (LlamaIndex) on AWS.
+
+#### Earlier Machine Learning Engineering — Contract/Freelance Projects
+**2016–2021**
+- Computer vision, NLP, and chatbot projects building toward production ML engineering; full chronology in the master CV.
 
 
 ### Selected Projects

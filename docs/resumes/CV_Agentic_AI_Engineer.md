@@ -9,7 +9,7 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-Agentic AI and LLM Engineer focused on tool-using assistants, bounded orchestration, structured routing, retrieval-augmented generation, and reliable integration services. Strengths include LangGraph state machines, intent pipelines, checkpoint recovery, structured JSON workflows, local Ollama/Qwen inference, SQL-safe tool execution, and provenance-aware retrieval.
+Agentic AI and LLM Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years since 2021 focused on tool-using assistants, bounded orchestration, structured routing, retrieval-augmented generation, and reliable integration services. Strengths include LangGraph state machines, intent pipelines, checkpoint recovery, structured JSON workflows, local Ollama/Qwen inference, SQL-safe tool execution, and provenance-aware retrieval.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
@@ -17,7 +17,7 @@ Agentic AI and LLM Engineer focused on tool-using assistants, bounded orchestrat
 | Agent orchestration | LangGraph, LangChain, LlamaIndex, intent routing, tool calling, structured outputs, retry/fallback design | AI Event Assistant and portfolio projects |
 | LLM/local inference | OpenAI API, Ollama, Qwen, local routing, caching, VRAM-aware execution | ExpoPlatform and SPEKTR projects |
 | Retrieval | RAG, embeddings, dense+sparse search, BM25, CrossEncoder, Qdrant, pgvector | RAG Service and portfolio projects |
-| Backend/integration | Python, FastAPI, PostgreSQL, SQL, REST, async Python, AMQP/RabbitMQ | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Jul 2025–Present |
+| Backend/integration | Python, FastAPI, PostgreSQL, SQL, REST, async Python, AMQP/RabbitMQ | SoftTeco Jul 2021–Dec 2025; ExpoPlatform Sep 2025–Present |
 | NLP/engineering | Classification, summarisation, entity extraction, transformers, spaCy, Docker, Git, pandas, NumPy | Applied AI and data projects |
 
 ### Professional Experience
@@ -29,11 +29,16 @@ Agentic AI and LLM Engineer focused on tool-using assistants, bounded orchestrat
 
 #### SoftTeco — Machine Learning Engineer
 **Jul 2021–Dec 2025**
-- Worked on applied ML/NLP, document processing, retrieval, and API integration patterns.
+- Delivered a sequence of client ML/agentic projects: a correspondence-analysis chatbot routing between SQL/vector/graph queries by intent (fine-tuned ModernBERT classifier, Neo4j/Weaviate, GPT-4.5 answer composition) and a natural-language-to-GraphQL crypto transaction assistant (LangChain, OpenAI API).
+- Combined applied ML/NLP with document processing, retrieval, and API integration patterns.
 
 #### MeYes — Head of Artificial Intelligence
 **Feb 2024–Jun 2024**
-- Led artificial-intelligence work across applied AI initiatives.
+- Led AI/ML direction for a telehealth nutrition-planning product: rule-based personalised meal plans enhanced with a RAG layer (LlamaIndex) on AWS.
+
+#### Earlier Machine Learning Engineering — Contract/Freelance Projects
+**2016–2021**
+- Rule/dialogue-graph and intent-classification systems (Rasa NLU/Core), text-processing pipelines, and early chatbot/NLP projects; full chronology in the master CV.
 
 ### Selected Projects
 #### AI Event Assistant — Multi-Tenant Conversational System
