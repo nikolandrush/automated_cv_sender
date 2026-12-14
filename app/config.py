@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     telegram_hourly_report_enabled: bool = True
     telegram_grey_zone_min: float = 0.50
     telegram_grey_zone_max: float = 0.79
+    # A relevant vacancy that fails a hard requirement is surfaced for a manual
+    # decision instead of being silently dropped.
+    telegram_manual_review_min_score: int = 50
     dou_automation_consent: bool = False
     local_llm_enabled: bool = False
     local_llm_base_url: str = "http://127.0.0.1:11434"
@@ -49,6 +52,12 @@ class Settings(BaseSettings):
     djinni_chat_monitor_enabled: bool = True
     djinni_chat_poll_seconds: int = 60
     djinni_chat_full_sync_minutes: int = 15
+    # Public title-search backfill closes the gap left by Djinni's RSS window,
+    # which only exposes the newest ~100 postings.
+    djinni_search_backfill_enabled: bool = True
+    djinni_search_backfill_interval_minutes: int = 180
+    djinni_search_backfill_max_pages: int = 3
+    djinni_search_backfill_max_new_per_run: int = 40
     google_calendar_enabled: bool = False
     google_calendar_client_secrets_path: str = ".runtime/google-calendar/client-secrets.json"
     google_calendar_token_path: str = ".runtime/google-calendar/token.json"

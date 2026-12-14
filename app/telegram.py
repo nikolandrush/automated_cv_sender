@@ -81,6 +81,38 @@ def build_grey_zone_message(
     return "\n".join(lines)
 
 
+def build_ineligible_review_message(
+    *,
+    title: str,
+    company: str | None,
+    location: str | None,
+    work_format: str | None,
+    score: int,
+    missing_terms: list[str],
+    url: str | None,
+    platform: str = "djinni",
+) -> str:
+    """Surface a relevant vacancy that failed a hard evidence requirement.
+
+    It is not auto-submitted because the candidate evidence does not cover every
+    required term; the owner can decide whether to apply manually.
+    """
+    details = " · ".join(filter(None, [location, work_format])) or "не указано"
+    lines = [
+        f"🟠 НУЖНО РЕШЕНИЕ: {platform.upper()}",
+        f"Вакансия: {title}",
+        f"Компания: {company or 'не указана'}",
+        f"Локация: {details}",
+        f"Score: {score}/100",
+        "Автоотклик не отправлен: нет подтверждённых фактов по требованиям.",
+        f"Не хватает: {', '.join(missing_terms) or '—'}",
+    ]
+    if url:
+        lines.append(f"Ссылка: {url}")
+    lines.append("Можно откликнуться вручную, если опыт действительно подходит.")
+    return "\n".join(lines)
+
+
 def send_telegram_message(text: str, *, timeout_seconds: float = 10.0) -> bool:
     """Send one message to the configured chat/channel.
 

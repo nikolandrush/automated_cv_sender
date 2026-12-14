@@ -5,7 +5,7 @@ cannot be completed safely. It never treats a click, a prepared application, or
 an unavailable adapter as a successful submission.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
@@ -20,9 +20,10 @@ from app.resume_generator import AdaptedResumeProvider
 from app.scoring import matches_search_profile, score_vacancy
 from app.semantic_matching import match_vacancy
 from app.sources.djinni_details import fetch_job_details
+from app.sources.djinni_search import collect_postings
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
-from app.telegram import build_grey_zone_message, build_vacancy_message, send_telegram_message
+from app.telegram import build_grey_zone_message, build_ineligible_review_message, build_vacancy_message, send_telegram_message
 
 
 AUTONOMOUS_LOCK_KEY = 73194201
@@ -68,14 +69,16 @@ class AgentOrchestrator:
         self.policy = policy or ActionPolicy()
         self._pending_notifications: set[str] = set()
 
-    def _notify_once(self, kind: str, title: str, body: str) -> None:
+    def _notify_once(self, kind: str, title: str, body: str) -> bool:
         dedupe_key = f"{kind}:{title}"
         if dedupe_key in self._pending_notifications:
-            return
+            return False
         existing = self.db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key))
         self._pending_notifications.add(dedupe_key)
         if existing is None:
             self.db.add(Notification(kind=kind, dedupe_key=dedupe_key, title=title, body=body))
+            return True
+        return False
 
     def _enrich_vacancy(self, posting, vacancy, *, notify: bool = True) -> bool:
         """Fill missing structured location/work format from the public job page."""
@@ -120,9 +123,26 @@ class AgentOrchestrator:
         facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
         score = score_vacancy(vacancy, roles, profiles, facts)
         if not score.eligible:
+            platform = next((item.platform for item in vacancy.postings if item.platform), "source")
             if notify:
-                platform = next((item.platform for item in vacancy.postings if item.platform), "source")
-                self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+                is_new = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+                if (
+                    is_new
+                    and score.matched_profiles
+                    and score.score >= settings.telegram_manual_review_min_score
+                ):
+                    send_telegram_message(
+                        build_ineligible_review_message(
+                            title=vacancy.role_title,
+                            company=getattr(getattr(vacancy, "company", None), "name", None),
+                            location=vacancy.location,
+                            work_format=vacancy.work_format,
+                            score=score.score,
+                            missing_terms=score.missing_required_terms,
+                            url=posting.application_url or posting.posting_url,
+                            platform=platform,
+                        )
+                    )
             return "not_eligible"
         # Structured details are only fetched for vacancies that already pass the
         # evidence-based prefilter, which keeps public-page requests bounded.
@@ -293,6 +313,70 @@ class AgentOrchestrator:
             outcomes["promoted"] = outcomes.get("promoted", 0) + 1
         return outcomes
 
+    def _djinni_search_backfill_due(self) -> bool:
+        interval = settings.djinni_search_backfill_interval_minutes
+        if interval <= 0:
+            return False
+        last = self.db.scalar(
+            select(func.max(AgentRun.started_at)).where(
+                AgentRun.run_type == "djinni_search_backfill",
+                AgentRun.status == "completed",
+            )
+        )
+        if last is None:
+            return True
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return now - last >= timedelta(minutes=interval)
+
+    def run_djinni_search_backfill(self) -> dict[str, int | str]:
+        """Discover active Djinni vacancies older than the RSS window.
+
+        Uses the public title search only; the normal evidence, scoring,
+        location and confidence gates still decide what happens to every
+        posting.
+        """
+        run = AgentRun(run_type="djinni_search_backfill", status="running")
+        self.db.add(run)
+        self.db.commit()
+        summary: dict[str, int | str] = {}
+        try:
+            result = collect_postings(
+                self.db,
+                max_pages=settings.djinni_search_backfill_max_pages,
+                max_new=settings.djinni_search_backfill_max_new_per_run,
+            )
+            summary.update(result.as_summary())
+            ingested = 0
+            prepared = 0
+            conflicts = 0
+            for parsed in result.postings:
+                try:
+                    vacancy, posting, _match_type, _warning = ingest_posting(parsed, self.db)
+                except PostingIdentityConflict:
+                    conflicts += 1
+                    continue
+                ingested += 1
+                outcome = self._prepare_application(posting, vacancy)
+                if outcome == "prepared":
+                    prepared += 1
+            summary["postings_ingested"] = ingested
+            summary["applications_prepared"] = prepared
+            summary["identity_conflicts"] = conflicts
+            run.status = "completed"
+            run.summary = summary
+            run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            self.db.commit()
+            return summary
+        except Exception as exc:
+            self.db.rollback()
+            failed = self.db.get(AgentRun, run.id)
+            if failed is not None:
+                failed.status = "failed"
+                failed.error = str(exc)
+                failed.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                self.db.commit()
+            raise
+
     def run_once(self) -> dict[str, int | str]:
         """Run one cycle under a lock held on a dedicated database connection.
 
@@ -376,6 +460,12 @@ class AgentOrchestrator:
                     f"{source.name} is enabled but has no connected SourceAdapter. No listings were fetched or invented.",
                 )
                 summary["notifications_created"] = int(summary["notifications_created"]) + 1
+            if settings.djinni_search_backfill_enabled and self._djinni_search_backfill_due():
+                try:
+                    backfill = self.run_djinni_search_backfill()
+                    summary["djinni_search_backfill"] = backfill
+                except Exception as exc:  # noqa: BLE001 - search backfill must not stop the cycle
+                    summary["djinni_search_backfill_error"] = str(exc)
             stored = self.process_open_vacancies()
             summary["stored_vacancies_checked"] = stored["vacancies_processed"]
             if stored.get("outcome_prepared"):
