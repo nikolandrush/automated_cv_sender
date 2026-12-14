@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     djinni_chat_monitor_enabled: bool = True
     djinni_chat_poll_seconds: int = 60
     djinni_chat_full_sync_minutes: int = 15
+    # Answer template recruiter questions from the candidate's documents. Any
+    # question without a verified answer still goes to the user.
+    djinni_auto_answer_recruiter_questions: bool = True
     # Public title-search backfill closes the gap left by Djinni's RSS window,
     # which only exposes the newest ~100 postings.
     djinni_search_backfill_enabled: bool = True

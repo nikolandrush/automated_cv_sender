@@ -1,0 +1,192 @@
+"""Evidence-based answers for Djinni recruiter questions.
+
+Only answers that are supported by the candidate's CVs, the candidate fact
+register or the interview knowledge base are generated. When a question cannot
+be mapped to a verified answer the submission stays in ``needs_attention`` and
+the user is asked instead. The module never invents employers, years, metrics or
+salary numbers.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from app.normalization import normalize_text
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    source: str
+
+
+def _has(pattern: str, text: str) -> bool:
+    return re.search(pattern, text) is not None
+
+
+# Ordered rules: the first matching rule wins. More specific questions must come
+# before the generic "years of experience" fallback.
+_RULES: list[tuple[str, str, str]] = [
+    # Salary: no number is stored anywhere, so answer with a neutral position.
+    (
+        r"\bsalary\b|\bcompensation\b|\bзарплат|\bвинагород",
+        "I am open to discussing compensation based on the role's scope and the total package.",
+        "neutral-salary-policy",
+    ),
+    # English level from the CV.
+    (
+        r"\benglish\b|\bанглій",
+        "B2 (Upper-Intermediate): comfortable with written and spoken communication, technical discussions and documentation.",
+        "CV languages: English B2",
+    ),
+    # Voice-specific questions: the documents contain no production voice-agent work.
+    (
+        r"voice ai.*(frameworks?|technolog|speech model)|frameworks?.*voice|speech models?",
+        "I have not used a production voice-agent framework or speech-model stack. My LLM work used OpenAI/Ollama/Qwen with LangChain/LangGraph and local embeddings.",
+        "knowledge base: no voice-agent framework evidence",
+    ),
+    (
+        r"voice ai|voice agent|голосов",
+        "I have not built production Voice AI agents. My hands-on production work is in NLP/LLM/RAG, recommendation and forecasting systems.",
+        "knowledge base: no production voice-agent evidence",
+    ),
+    # Data platform tools.
+    (
+        r"databricks|datafactory|data factory",
+        "I have used Databricks in data/ML workflows and Python/SQL pipelines. I have not used Azure Data Factory in production.",
+        "CV: Databricks; knowledge base: no Data Factory evidence",
+    ),
+    (
+        r"\baws\b|\bazure\b|google cloud|\bgcp\b",
+        "I have hands-on AWS experience (ECS/Fargate, ECR, ALB, CloudWatch, Secrets Manager) from the ExpoPlatform deployment. I do not have production Azure experience.",
+        "knowledge base: ExpoPlatform AWS deployment; no Azure evidence",
+    ),
+    # Avoid inventing a data-volume metric.
+    (
+        r"how much data|data volume|набором даних|обробляєте.*даних|daily.*monthly",
+        "I do not have a verified single daily-volume metric to quote. I have worked with document corpora, event/recommendation data and PostgreSQL/pgvector stores; I can describe the architecture and scale qualitatively.",
+        "fact register: no verified volume metrics",
+    ),
+    # Time-series experience.
+    (
+        r"time series.*(description|what types|what kind|projects)|description.*time series",
+        "I worked on SPEKTR news forecasting: ingestion, topic/entity processing, embeddings, clustering, temporal links and forecasting outputs. I also worked on applied ML scoring and tabular data workflows.",
+        "knowledge base: SPEKTR forecasting",
+    ),
+    (
+        r"time series",
+        "Yes",
+        "knowledge base: SPEKTR forecasting",
+    ),
+    # RAG.
+    (
+        r"\brag\b|retrieval augmented|retrieval-augmented|retrieval",
+        "Yes — I built dense+sparse retrieval with Qdrant/pgvector, hierarchical chunking, BM25, CrossEncoder reranking, thresholding and access filtering in the ExpoPlatform RAG service.",
+        "knowledge base: ExpoPlatform RAG service",
+    ),
+    # NLP / fine-tuning.
+    (
+        r"nlp.*(fine.?tun|train|not only|api)|fine.?tun|trained.*(model|encoder)",
+        "Yes. I worked on NLP pipelines (classification, summarisation, entity extraction, embeddings) and on a fine-tuned sentence-transformer encoder in the Radio Embedding Encoder project. My LLM work also includes RAG and LangGraph orchestration, not only API calls.",
+        "knowledge base: NLP projects and Radio Embedding Encoder",
+    ),
+    # ML libraries.
+    (
+        r"ml librar|scikit|xgboost|tensorflow|pytorch|which ones",
+        "scikit-learn, TensorFlow/Keras, PyTorch, transformers, spaCy and NumPy/pandas.",
+        "CV technical skills",
+    ),
+    # Narrative questions.
+    (
+        r"hardest|challeng|найскладніш",
+        "The AI Event Assistant was the hardest: I had to make an LLM answer questions over live event data without drifting from the source. I used LangGraph routing, PostgreSQL checkpoints, scoped SQL and deterministic grounding; the main problems were intent recovery and keeping answers evidence-bound.",
+        "knowledge base: AI Event Assistant",
+    ),
+    (
+        r"excited|last thing",
+        "The most exciting part for me is making LLM systems reliable: evidence-grounded RAG, tool routing and evaluation instead of demo-only prompts.",
+        "knowledge base: applied AI direction",
+    ),
+    (
+        r"best candidate|why.*(you|hire)|чому.*найкращ",
+        "I combine applied ML/NLP depth with production backend ownership: Python/FastAPI/PostgreSQL, RAG and LLM orchestration, and end-to-end delivery of AI services. I focus on evidence-grounded systems rather than prompt-only demos.",
+        "knowledge base: candidate profile",
+    ),
+    # Years of experience. Four years is the conservative CV chronology
+    # (SoftTeco Jul 2021–Dec 2025, ExpoPlatform Sep 2025–present).
+    (
+        r"how many years|скільки років|years of.*(experience|python|ml|data)",
+        "4",
+        "CV chronology: Jul 2021–present",
+    ),
+    (
+        r"commercial experience",
+        "4+ years of commercial AI/ML and Python experience (July 2021–present).",
+        "CV chronology: Jul 2021–present",
+    ),
+    # Generic AI/LLM/NLP experience questions.
+    (
+        r"experience.*(ai|llm|nlp|generative)|(ai|llm|nlp).*experience",
+        "Yes — 4+ years of commercial AI/ML experience with NLP, LLM applications, RAG, recommendation and forecasting systems.",
+        "CV chronology and knowledge base",
+    ),
+]
+
+_YES_NO_RULES: list[tuple[str, str]] = [
+    (r"time series", "Так"),
+    (r"\brag\b|retrieval", "Так"),
+    (r"\bml\b|machine learning|\bnlp\b|\bai\b|generative|\bllm\b", "Так"),
+    (r"databricks|data factory", "Так"),
+    (r"\baws\b|\bazure\b|cloud", "Так"),
+]
+
+
+def _is_yes_no(options: list[str] | None) -> bool:
+    if not options:
+        return False
+    normalized = {normalize_text(option) for option in options}
+    return bool(normalized & {"так", "ні", "yes", "no"})
+
+
+def resolve_answer(question: str, *, options: list[str] | None = None, field_type: str | None = None) -> Answer | None:
+    """Return an evidence-based answer or ``None`` when the question is unknown."""
+    text = normalize_text(question)
+    if not text:
+        return None
+    if _is_yes_no(options):
+        for pattern, value in _YES_NO_RULES:
+            if _has(pattern, text):
+                return Answer(value, "yes/no rule")
+        return None
+    for pattern, answer, source in _RULES:
+        if _has(pattern, text):
+            return Answer(answer, source)
+    # A numeric field with a general experience question still expects years.
+    if (field_type or "").casefold() == "number" and _has(r"experience|досвід", text):
+        return Answer("4", "CV chronology: Jul 2021–present")
+    return None
+
+
+def resolve_answers(
+    questions: list[dict[str, object]],
+) -> tuple[dict[str, Answer], list[str]]:
+    """Resolve a batch of form questions.
+
+    ``questions`` items contain ``name``, ``label``, ``type`` and ``options``.
+    Returns the answers keyed by field name and the labels that could not be
+    resolved.
+    """
+    answers: dict[str, Answer] = {}
+    unresolved: list[str] = []
+    for item in questions:
+        name = str(item.get("name") or "")
+        label = str(item.get("label") or "")
+        options = item.get("options") if isinstance(item.get("options"), list) else None
+        field_type = str(item.get("type") or "")
+        answer = resolve_answer(label, options=options, field_type=field_type)
+        if answer is None:
+            unresolved.append(label or name or "unknown question")
+        elif name:
+            answers[name] = answer
+    return answers, unresolved

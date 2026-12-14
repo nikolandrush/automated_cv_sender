@@ -14,8 +14,8 @@ from app.models import Application, DjinniChatMessage, Notification, Vacancy, Va
 from app.telegram import send_telegram_message
 
 
-_SCORE_RE = re.compile(r"(?:^|;\s*)score=(\d+)")
-_CONFIDENCE_RE = re.compile(r"(?:^|;\s*)match_confidence=([0-9.]+)")
+_SCORE_RE = re.compile(r"(?:^|[^A-Za-z0-9_])score=(\d+)")
+_CONFIDENCE_RE = re.compile(r"(?:^|[^A-Za-z0-9_])match_confidence=([0-9.]+)")
 
 
 @dataclass(frozen=True)

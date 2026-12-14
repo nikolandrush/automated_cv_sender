@@ -19,7 +19,8 @@ from app.config import settings
 from app.models import Application, Notification, SemanticMatch, Vacancy, VacancyPosting
 from app.telegram import send_telegram_message, telegram_configured
 
-CONFIDENCE_RE = re.compile(r"(?:^|;\s*)match_confidence=([0-9.]+)")
+CONFIDENCE_RE = re.compile(r"(?:^|[^A-Za-z0-9_])match_confidence=([0-9.]+)")
+GREY_ZONE_APPROVAL_RE = re.compile(r"(?:^|[^A-Za-z0-9_])grey_zone_approved=(true|1)", re.IGNORECASE)
 DIGEST_DEDUPE_KEY = "grey_zone_backfill_digest"
 ACTIVE_STATUSES = ("draft", "ready_for_submission", "needs_attention")
 MAX_DIGEST_ENTRIES = 25
@@ -41,8 +42,13 @@ def parse_confidence(notes: str | None) -> float | None:
     return float(match.group(1)) if match else None
 
 
+def is_grey_zone_approved(notes: str | None) -> bool:
+    """Return whether the user explicitly approved a low-confidence submission."""
+    return GREY_ZONE_APPROVAL_RE.search(notes or "") is not None
+
+
 def _parse_score(notes: str | None) -> int | None:
-    match = re.search(r"(?:^|;\s*)score=(\d+)", notes or "")
+    match = re.search(r"(?:^|[^A-Za-z0-9_])score=(\d+)", notes or "")
     return int(match.group(1)) if match else None
 
 

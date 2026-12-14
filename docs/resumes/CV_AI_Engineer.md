@@ -3,7 +3,7 @@
 
 ### Contact Information
 - Email: nikolandrush@gmail.com
-- Phone / WhatsApp: +380 99 500 9719
+- WhatsApp: +380 99 500 9719
 - Telegram: https://t.me/Chat_Gadyaev
 - LinkedIn: https://www.linkedin.com/in/nikolay-andrushok-30085714/
 - Location: Ukraine; open to international remote work

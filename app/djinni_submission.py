@@ -11,8 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine
-from app.grey_zone import parse_confidence
+from app.grey_zone import is_grey_zone_approved, parse_confidence
 from app.models import Application, ApplicationStatusHistory, Notification, ResumeProfile, ResumeVersion
+from app.normalization import normalize_text
+from app.recruiter_answers import resolve_answers
 from app.sources.djinni_browser import (
     INELIGIBLE_MARKERS,
     DjinniAlreadyApplied,
@@ -47,6 +49,102 @@ SUBMISSION_LOCK_KEY = 73194202
 def _resume_version_id(notes: str | None) -> int | None:
     match = re.search(r"resume_version_id=(\d+)", notes or "")
     return int(match.group(1)) if match else None
+
+
+_SKIP_FIELD_NAMES = {"message", "cover_letter", "cv_file_upload_id", "flag_msg", "save_msg_template"}
+
+
+async def _collect_questions(form) -> list[dict[str, object]]:
+    """Collect required recruiter questions with field metadata."""
+    questions: list[dict[str, object]] = []
+    seen: set[str] = set()
+    required_fields = form.locator("input[required], textarea[required], select[required]")
+    for index in range(await required_fields.count()):
+        field = required_fields.nth(index)
+        field_type = (await field.get_attribute("type") or "").casefold()
+        name = await field.get_attribute("name") or ""
+        if not name or field_type == "hidden" or name.casefold() in _SKIP_FIELD_NAMES:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        tag = await field.evaluate("(el) => el.tagName.toLowerCase()")
+        label = await field.evaluate(
+            """(el) => {
+                if (el.type === 'radio' || el.type === 'checkbox') {
+                    const group = el.closest('fieldset, .form-group, .mb-3, .question, .card');
+                    if (group && (group.innerText || '').trim()) return group.innerText.trim();
+                }
+                const explicit = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+                const own = explicit || el.closest('label');
+                const group = el.closest('fieldset, .form-group, .mb-3, .question, .card');
+                for (const node of [own, group]) {
+                    if (node && (node.innerText || '').trim()) return node.innerText.trim();
+                }
+                return '';
+            }"""
+        )
+        options: list[str] = []
+        if field_type in {"radio", "checkbox"} or tag == "select":
+            option_fields = form.locator(f'[name="{name}"]')
+            for option_index in range(await option_fields.count()):
+                option = option_fields.nth(option_index)
+                if tag == "select":
+                    options.append(" ".join((await option.inner_text()).split()))
+                else:
+                    option_label = await option.evaluate(
+                        """(el) => {
+                            const label = el.closest('label');
+                            return label ? label.innerText : '';
+                        }"""
+                    )
+                    options.append(" ".join((option_label or "").split()))
+        questions.append({
+            "name": name,
+            "type": field_type,
+            "tag": tag,
+            "label": " ".join((label or "").split()) or name,
+            "options": options,
+        })
+        seen.add(key)
+    return questions
+
+
+async def _fill_question_answers(form, questions: list[dict[str, object]], answers: dict[str, object]) -> None:
+    for question in questions:
+        name = str(question["name"])
+        answer = answers.get(name)
+        if answer is None:
+            raise DjinniBrowserError(f"No resolved answer for recruiter question field {name}")
+        text = answer.text  # type: ignore[attr-defined]
+        field_type = str(question.get("type") or "")
+        tag = str(question.get("tag") or "")
+        if field_type in {"radio", "checkbox"}:
+            option_fields = form.locator(f'input[name="{name}"]')
+            chosen = False
+            target = normalize_text(text)
+            for option_index in range(await option_fields.count()):
+                option = option_fields.nth(option_index)
+                option_label = await option.evaluate(
+                    """(el) => {
+                        const label = el.closest('label');
+                        return label ? label.innerText : '';
+                    }"""
+                )
+                normalized = normalize_text(option_label or "")
+                if normalized == target or (target and target in normalized):
+                    await option.check()
+                    chosen = True
+                    break
+            if not chosen:
+                raise DjinniBrowserError(f"Could not select answer {text!r} for recruiter question field {name}")
+        elif tag == "select":
+            await form.locator(f'select[name="{name}"]').first.select_option(label=text)
+        else:
+            field = form.locator(f'[name="{name}"]').first
+            if not await field.count():
+                raise DjinniBrowserError(f"Recruiter question field {name} disappeared before it could be filled")
+            await field.fill(text)
 
 
 async def submit_one(db: Session, application: Application) -> dict[str, Any]:
@@ -104,31 +202,15 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
                     "(for example location, language or salary expectations); no submission was attempted"
                 )
             raise DjinniBrowserError("Djinni application form did not render; no submission was attempted")
-        questions: list[str] = []
-        required_fields = form.locator("input[required], textarea[required], select[required]")
-        for index in range(await required_fields.count()):
-            field = required_fields.nth(index)
-            if (await field.get_attribute("type") or "").casefold() == "hidden":
-                continue
-            name = (await field.get_attribute("name") or "").casefold()
-            if name in {"message", "cover_letter", "cv_file_upload_id", "flag_msg"}:
-                continue
-            label = await field.evaluate(
-                """(el) => {
-                    const explicit = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
-                    const label = explicit || el.closest('label');
-                    return label ? label.innerText : null;
-                }"""
-            )
-            name = await field.get_attribute("name")
-            question = " ".join((label or name or "unknown question").split())
-            if question and question not in questions:
-                questions.append(question)
+        questions = await _collect_questions(form)
         if questions:
-            # Required recruiter questions cannot be answered from confirmed
-            # evidence automatically. Never leave them blank and never invent an
-            # answer; surface them for user input instead.
-            raise DjinniRecruiterQuestions(questions)
+            if not settings.djinni_auto_answer_recruiter_questions:
+                raise DjinniRecruiterQuestions([str(item["label"]) for item in questions])
+            answers, unresolved = resolve_answers(questions)
+            if unresolved:
+                # Only questions without a verified answer go to the user.
+                raise DjinniRecruiterQuestions(unresolved)
+            await _fill_question_answers(form, questions, answers)
         message = page.locator(
             "#apply_job textarea[name='message'], #apply_job textarea[name='cover_letter'], "
             "form textarea[name='message'], form textarea[name='cover_letter']"
@@ -159,9 +241,15 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
     applications = list(db.scalars(select(Application).where(Application.status == "ready_for_submission", Application.submission_platform == "djinni").order_by(Application.id)))
     for application in applications:
         confidence = parse_confidence(application.notes)
-        if confidence is not None and confidence <= settings.autonomous_auto_submit_min_confidence:
+        if (
+            confidence is not None
+            and confidence <= settings.autonomous_auto_submit_min_confidence
+            and not is_grey_zone_approved(application.notes)
+        ):
             # Keep low-confidence applications for manual review even if they
-            # were prepared earlier under a score-only policy.
+            # were prepared earlier under a score-only policy. A reviewed
+            # grey-zone application carries an explicit approval marker in its
+            # notes and is allowed through.
             result["blocked"] += 1
             continue
         result["attempted"] += 1
