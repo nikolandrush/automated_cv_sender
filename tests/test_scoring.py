@@ -37,6 +37,18 @@ def test_scoring_rejects_unknown_professional_direction() -> None:
     assert result.matched_profiles == []
 
 
+def test_scoring_matches_direction_from_description_when_title_does_not_mention_it() -> None:
+    vacancy = SimpleNamespace(
+        role_title="Backend Developer",
+        description="Required Python. You will build our Generative AI product end to end.",
+    )
+    roles = [SimpleNamespace(canonical_title="Generative AI", aliases=["AI Engineer"], enabled=True)]
+    resumes = [SimpleNamespace(markdown_content="Python and Generative AI experience")]
+    result = score_vacancy(vacancy, roles, resumes, [])
+    assert result.matched_profiles == ["Generative AI"]
+    assert result.eligible
+
+
 def test_preferred_clause_is_not_a_hard_requirement() -> None:
     vacancy = SimpleNamespace(
         role_title="Machine Learning Engineer",

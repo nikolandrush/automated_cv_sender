@@ -62,6 +62,12 @@ _RULES: list[tuple[str, str, str]] = [
         "I have hands-on AWS experience (ECS/Fargate, ECR, ALB, CloudWatch, Secrets Manager) from the ExpoPlatform deployment. I do not have production Azure experience.",
         "knowledge base: ExpoPlatform AWS deployment; no Azure evidence",
     ),
+    # Location / work format preference and country/city of work.
+    (
+        r"де ви наразі проживаєте|формат роботи.*(зручн|прийнятн)|which country.?city|country.*city.*work from|де ви зараз",
+        "Проживаю у Харкові, Україна. Відкритий до remote та hybrid форматів.",
+        "DOU/master CV: Kharkiv, Ukraine; search profiles: remote/hybrid",
+    ),
     # Avoid inventing a data-volume metric.
     (
         r"how much data|data volume|набором даних|обробляєте.*даних|daily.*monthly",
@@ -84,6 +90,26 @@ _RULES: list[tuple[str, str, str]] = [
         r"\brag\b|retrieval augmented|retrieval-augmented|retrieval",
         "Yes — I built dense+sparse retrieval with Qdrant/pgvector, hierarchical chunking, BM25, CrossEncoder reranking, thresholding and access filtering in the ExpoPlatform RAG service.",
         "knowledge base: ExpoPlatform RAG service",
+    ),
+    # GenAI/LLM shipped to production: product, scale and role.
+    (
+        r"генеративний ai.*продакшен|generative ai.*production|llm.*production.*(product|scale|role)",
+        "Так — AI Event Assistant та Enterprise RAG Knowledge Assistant в ExpoPlatform: LLM-сервіс на FastAPI з LangGraph-оркестрацією, Qdrant/pgvector retrieval та PostgreSQL checkpoints, у продакшені для клієнтів платформи; моя роль — розробка та супровід сервісу end-to-end.",
+        "knowledge base: ExpoPlatform AI Event Assistant / RAG service",
+    ),
+    # Personally built tool-calling / agentic workflows running in production.
+    (
+        r"tool.?calling|agentic workflow|агентні воркфлоу|агентн.*workflow",
+        "Так — AI Event Assistant у ExpoPlatform: LangGraph-оркестрація з tool-calling для роутингу інтентів, scoped SQL-запитів та grounding відповідей на живих даних подій, у продакшені.",
+        "knowledge base: ExpoPlatform AI Event Assistant (LangGraph)",
+    ),
+    # Trained a DL model for detection/classification (checked before the
+    # generic ML-library rule so it answers the actual question instead of
+    # just listing libraries).
+    (
+        r"тренували.*модел.*(detection|classification)|trained.*(detection|classification)",
+        "Так — fine-tuned CNN-класифікатор для розпізнавання шкірних уражень (image classification) на PyTorch/TensorFlow у комерційному проєкті SoftTeco (2022–2023), а також fine-tuned sentence-encoder для задач класифікації у проєкті Radio Embedding Encoder.",
+        "knowledge base: skin-lesion classification (SoftTeco); Radio Embedding Encoder",
     ),
     # NLP / fine-tuning.
     (
