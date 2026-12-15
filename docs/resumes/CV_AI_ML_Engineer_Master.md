@@ -62,7 +62,12 @@ Delivered a sequence of client ML engineering projects spanning computer vision,
 - **Game NPC AI**, Oct–Dec 2016 — RAIN AI/Unity 3D behaviour system for NPCs in a mobile GTA-style game.
 
 #### Confidential Defense-Sector Engagements
-- Additional contract engineering work for defense-sector clients (employer, project names and operational details withheld): geospatial data processing and mapping tooling, document- and audio-derived intelligence/retrieval pipelines, and secure document-storage systems. Scope limited to architecture, data pipelines, and ML/retrieval components; no operational specifics disclosed.
+*Additional contract engineering work for defense-sector clients (employer and project names withheld in every case):*
+- **Geospatial data processing and mapping** — windowed raster ingestion, geometry/CRS alignment, regional caching, map-artifact compilation from STAC/COG sources.
+- **Document- and audio-derived retrieval pipelines** — document parsing/chunking, embedding-aware retrieval with vector-index and offline fallback, source-filtered answer composition.
+- **Embedding-model training for noisy conversational data** — dataset preparation (contextual units, provenance, leakage-safe splits) and a fine-tuned sentence-transformer encoder.
+- **Secure document storage** — hierarchical RBAC, versioning, WebAuthn/passkey authentication, encrypted backups.
+- No operational specifics, locations, or classified details are disclosed for any of the above.
 
 ### Selected Projects
 
@@ -92,12 +97,14 @@ Delivered a sequence of client ML engineering projects spanning computer vision,
 
 - **MYKOLA AI** (pet project) — personal voice-activated assistant prototype: wake-word/VAD handling, calibration flow, and a Qt UI foundation.
 - **AI Creative Evaluator** (pet project) — creative/ad content evaluation workflow: input analysis → model-assisted scoring → structured feedback.
-- **JobPlace Platform** (pet project) — multi-tenant workspace/analytics platform: Django backend, read-only news-data integration, topic/embedding analysis and forecasting-oriented reporting.
+- **JobPlace Analytic** (pet project) — Django platform with a strict read-only database router for an external news dataset, plus related topic/embedding analysis.
+- **JobPlace Workspace Platform** (pet project) — separate multi-tenant workspace/project platform: own database, auth, and workspace UI.
 - **Zemelny** (pet project) — Next.js web application in the land/real-estate domain.
 - **DevLink** (pet project) — remote development/control tooling: authenticated command/control protocol with gateway and client components.
 - **RadarTerra** (pet project) — agent-to-agent (A2A) / MCP tool-invocation experiments and protocol integration.
 - **Delivery EDA & Forecasting** (pet project) — Streamlit tool parsing delivery logs and forecasting counts with scikit-learn.
 - **News Analyzer** (pet project) — CLI OSINT/news analysis tool with batched LLM summarisation.
+- **Other early-stage repositories** (pet project) — ErikFreight (logistics tooling), SignalFlow, and a Remote Access Control Center: exploratory repositories without a completed implementation yet.
 
 ### Education
 Kharkiv National University of Radio Electronics.

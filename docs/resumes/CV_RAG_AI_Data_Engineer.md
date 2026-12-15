@@ -9,7 +9,7 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-RAG, AI Search, and AI Data Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years since 2021 on document ingestion, contextual chunking, embeddings, hybrid retrieval, reranking, semantic grouping, and access-aware generation services. Builds data and API systems around retrieval quality: versioned ingestion, deduplication, parent-context enrichment, thresholding, provenance, and safe fallback behaviour. Strongest stack is Python, SQL/PostgreSQL, FastAPI, Qdrant, pgvector, Weaviate, Neo4j, LangChain, LlamaIndex, and CrossEncoder.
+RAG, AI Search, and AI Data Engineer with 10+ years of commercial ML/AI experience (2016–present) and dedicated retrieval/RAG engineering since 2023: document ingestion, contextual chunking, embeddings, hybrid retrieval, reranking, semantic grouping, and access-aware generation services. Builds data and API systems around retrieval quality: versioned ingestion, deduplication, parent-context enrichment, thresholding, provenance, and safe fallback behaviour. Strongest stack is Python, SQL/PostgreSQL, FastAPI, Qdrant, pgvector, Weaviate, Neo4j, LangChain, LlamaIndex, and CrossEncoder.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
@@ -39,24 +39,30 @@ RAG, AI Search, and AI Data Engineer with 10+ years of commercial ML/AI experien
 
 #### Earlier Machine Learning Engineering — Contract/Freelance Projects
 **2016–2021**
-- Text-ingestion and parsing pipelines, document classification, and early NLP/retrieval systems; full chronology in the master CV.
+- Automated text parser (crawler/bs4/justext ingestion-and-labelling pipeline, 2019–2020) and document classification (TF-IDF + KNN/Random Forest, 2021); full chronology with dates in the master CV.
 
 
 ### Selected Projects
+
+**Featured RAG Projects:**
+
 #### Enterprise RAG Knowledge Assistant
-**AI / Backend Engineer contribution | Feb 2026–Aug 2026**
+**ExpoPlatform | AI / Backend Engineer contribution | Feb 2026–Aug 2026**
 - Built generation orchestration, retrieval coordination, context construction, source attribution, and post-processing for a Confluence knowledge assistant.
 - Implemented hierarchical parent/child chunks, dense and sparse Qdrant search, BM25, deduplication, CrossEncoder reranking, thresholding, and caller-aware access filtering.
 - Connected ingestion, embeddings, page-version metadata, and concurrency protection through a versioned data flow.
 
-#### Confidential Defense-Sector Data & Retrieval Engineering
-**AI Search / data engineering (employer and project names withheld)**
-- Implemented hosted/local provider routing, source-filtered retrieval, vector-index/file fallback, model metadata and mismatch detection, and in-memory similarity search, preserving source references and access boundaries in answer composition.
-- Built dataset-preparation tooling for noisy conversational data: canonical-contract reading, contextual unit construction, provenance preservation, candidate pair preparation, group-aware splits, and leakage reporting. No operational specifics disclosed.
+#### Company-Knowledge Chatbot
+**SoftTeco client project | Aug–Dec 2023**
+- Replaced a slow Whoosh/spaCy/Keras/BERT search path with LlamaIndex-based real-time retrieval and streaming for website-grounded Q&A.
+- First dedicated retrieval/RAG delivery in the CV chronology; established the retrieval pattern reused in later client projects.
 
-#### AI Event Assistant
-**AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
-- Integrated retrieval and recommendation results into a multi-tenant conversational backend with LangGraph, PostgreSQL checkpoints, scoped SQL, and SSE.
+**Additional Retrieval & NLP Projects:**
+- **Crypto transaction database assistant** (Oct 2024–Jan 2025) — natural-language-to-GraphQL chatbot over a transaction database, plus a RAG-style knowledge base for trading/crypto Q&A (LangChain, OpenAI API, GraphQL, Weaviate).
+- **Correspondence-analysis chatbot** (Jan–May 2025) — entity/graph extraction over chat exports with SQL/vector/Cypher retrieval across PostgreSQL, Weaviate and Neo4j; fine-tuned ModernBERT classifier (~500 labeled examples) for query routing.
+- **Telehealth nutrition RAG layer** (MeYes, Feb–Jun 2024) — LlamaIndex retrieval layer adding plan variety on top of a rule-based nutrition engine, deployed on AWS.
+- **AI Event Assistant** (ExpoPlatform, Apr 2026–Sep 2026) — conversational orchestration rather than a retrieval system in the RAG sense: LangGraph intent routing and tool-calling over live event data, with PostgreSQL checkpoints, scoped SQL, and SSE delivery.
+- **Confidential Defense-Sector Data & Retrieval Engineering** (employer and project names withheld) — hosted/local provider routing, source-filtered retrieval, vector-index/file fallback, model metadata and mismatch detection; separately, dataset-preparation tooling for noisy conversational data (contextual units, provenance, leakage-safe splits). No operational specifics disclosed.
 
 ### Education
 Kharkiv National University of Radio Electronics.

@@ -39,27 +39,33 @@ Machine Learning Engineer with 10+ years of commercial ML/AI experience (2016–
 
 #### Earlier Machine Learning Engineering — Contract/Freelance Projects
 **2016–2021**
-- Classical ML/DL projects: document classification (TF-IDF + KNN/Random Forest), CNN/GAN-based image labelling, BERT-based spam detection, time-series trading-bot forecasting, and early chatbot/NLP systems; full chronology in the master CV.
+- Document classification (TF-IDF + KNN/Random Forest, 2021), CNN/GAN-based image labelling (2019), BERT-based spam detection (2019), time-series trading-bot forecasting (2018–2019), and early chatbot/NLP systems (2016–2020); full chronology with dates in the master CV.
 
 
 ### Selected Projects
-#### Real-Time Event Recommendation Platform
-**Software / ML Engineer contribution | Jul 2025–Aug 2026**
-- Implemented event-data loading, candidate filtering, category-distance scoring, exact-match bonuses, weighted aggregation, precision penalties, and ranking.
-- Worked on feature-store synchronisation, cache layers, strict parent-category matching, RabbitMQ/Amazon MQ workers, and PostgreSQL/pgvector flows.
+
+**Featured Projects:**
+
+#### Skin Lesion Recognition & Classification
+**SoftTeco client project | Jun 2022–Apr 2023**
+- Image-quality analysis and partial lesion segmentation for a dermatology imaging pipeline using PIL, OpenCV, Keras and TensorFlow, deployed on Databricks/Azure.
+
+#### Correspondence-Analysis Chatbot
+**SoftTeco client project | Jan–May 2025**
+- Fine-tuned a ModernBERT classifier (~500 labeled examples) for query routing over chat exports (Rocket.Chat, Flock), with entity/graph extraction and SQL/vector/Cypher retrieval across PostgreSQL, Weaviate and Neo4j.
 
 #### SPEKTR News Forecasting
-**ML/NLP project**
+**SoftTeco client project | Jul–Dec 2025**
 - Built staged ingestion, normalisation, topic relevance, entity extraction, embeddings, daily clustering, cross-day linking, temporal trends, argument maps, and forecasting-oriented reports.
 - Used combined embedding, entity-overlap, and topic-overlap signals rather than cosine similarity alone.
 
-#### Confidential Defense-Sector Engagements
-**Contract ML engineering (employer and project names withheld)**
-- Trained and evaluated a sentence-embedding encoder for noisy conversational audio-derived data: normalised embedding/search interface, configurable training-loss experiments, pair encoding, and benchmark workflows. No operational specifics disclosed.
-
-#### Enterprise RAG Knowledge Assistant
-**AI / ML Engineer contribution | Feb 2026–Aug 2026**
-- Combined dense/sparse retrieval, BM25, hierarchical chunks, CrossEncoder reranking, threshold filtering, and access-aware context construction.
+**Additional Applied ML Projects:**
+- **Autonomous drone return-to-home navigation** (Mar–Apr 2023) — vision-based navigation recovering flight path after signal loss (Python, TensorFlow); placed top-5 in a competition challenge.
+- **Company-knowledge chatbot** (Aug–Dec 2023) — NLP search pipeline (Whoosh/spaCy/Keras/BERT) later migrated to LlamaIndex retrieval.
+- **Crypto transaction database assistant** (Oct 2024–Jan 2025) — NL-to-GraphQL generation and a Weaviate-backed knowledge base.
+- **Real-Time Event Recommendation Platform** (ExpoPlatform, Jul 2025–Aug 2026) — category-distance scoring, exact-match bonuses, weighted aggregation, precision penalties, feature-store synchronisation, and PostgreSQL/pgvector flows.
+- **Enterprise RAG Knowledge Assistant** (ExpoPlatform, Feb 2026–Aug 2026) — dense/sparse retrieval, BM25, hierarchical chunks, CrossEncoder reranking, threshold filtering, and access-aware context construction.
+- **Confidential Defense-Sector Engagements** (employer and project names withheld) — trained and evaluated a sentence-embedding encoder for noisy conversational audio-derived data: normalised embedding/search interface, configurable training-loss experiments, pair encoding, and benchmark workflows. No operational specifics disclosed.
 
 ### Education
 Kharkiv National University of Radio Electronics.

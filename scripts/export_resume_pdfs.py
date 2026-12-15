@@ -79,7 +79,9 @@ def build_pdf(source: Path, target: Path) -> None:
         elif line.startswith("# "):
             story.append(paragraph(line[2:], styles["ResumeTitle"]))
         elif re.match(r"^[-*] ", line):
-            story.append(Paragraph(html.escape(line[2:], quote=False), styles["ResumeBullet"], bulletText="-"))
+            text = html.escape(line[2:], quote=False)
+            text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+            story.append(Paragraph(text, styles["ResumeBullet"], bulletText="-"))
         else:
             story.append(paragraph(line, styles["ResumeBody"]))
 

@@ -37,6 +37,20 @@ def test_country_city_question_uses_known_city() -> None:
     assert "Харков" in answer.text
 
 
+def test_rag_specific_years_question_does_not_inherit_overall_ten_years() -> None:
+    answer = resolve_answer("How many years of experience do you have with RAG?")
+    assert answer is not None
+    assert answer.text == "3"
+
+    answer = resolve_answer("How many years of experience do you have with Generative AI?")
+    assert answer is not None
+    assert answer.text == "3"
+
+    answer = resolve_answer("How many years of experience do you have with Python?")
+    assert answer is not None
+    assert answer.text == "10"
+
+
 def test_unverifiable_rate_and_start_date_questions_stay_unresolved() -> None:
     assert resolve_answer("What are your hourly rate expectations?") is None
     assert resolve_answer("If you receive an offer, when would you be available to start?") is None

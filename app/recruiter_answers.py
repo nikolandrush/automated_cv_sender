@@ -85,6 +85,15 @@ _RULES: list[tuple[str, str, str]] = [
         "Yes",
         "knowledge base: SPEKTR forecasting",
     ),
+    # Years of RAG/LLM/GenAI-specific experience must not inherit the 10-year
+    # overall figure: the earliest dated retrieval/LLM project in the CV
+    # chronology is 2023 (company-knowledge chatbot), so this is checked
+    # before the generic RAG-capability rule and the generic years fallback.
+    (
+        r"(how many years|скільки років|years of).{0,40}\b(rag|retrieval|generative ai|genai|large language model)\b|\b(rag|retrieval|generative ai|genai)\b.{0,40}(how many years|скільки років|years of)",
+        "3",
+        "CV chronology: dedicated RAG/LLM/GenAI engineering since 2023 (vs 10+ years overall ML/AI since 2016)",
+    ),
     # RAG.
     (
         r"\brag\b|retrieval augmented|retrieval-augmented|retrieval",
@@ -149,13 +158,13 @@ _RULES: list[tuple[str, str, str]] = [
     ),
     (
         r"commercial experience",
-        "10+ years of commercial AI/ML and Python experience (2016–present), including 4+ years focused on LLM/GenAI and RAG engineering since 2021.",
+        "10+ years of commercial AI/ML and Python experience (2016–present), including classical ML/NLP since 2016 and dedicated LLM/RAG engineering since 2023.",
         "CV chronology: Oct 2016–present (master resume)",
     ),
     # Generic AI/LLM/NLP experience questions.
     (
         r"experience.*(ai|llm|nlp|generative)|(ai|llm|nlp).*experience",
-        "Yes — 10+ years of commercial AI/ML experience overall, including 4+ years focused on LLM applications, RAG, recommendation and forecasting systems.",
+        "Yes — 10+ years of commercial AI/ML experience overall (classical ML/NLP since 2016), with dedicated LLM/RAG engineering since 2023 and recommendation/forecasting systems since 2025.",
         "CV chronology and knowledge base",
     ),
 ]
