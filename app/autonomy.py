@@ -125,7 +125,11 @@ class AgentOrchestrator:
         if not score.eligible:
             platform = next((item.platform for item in vacancy.postings if item.platform), "source")
             if notify:
-                is_new = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}.")
+                url = posting.application_url or posting.posting_url
+                body = f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}."
+                if url:
+                    body += f" {url}"
+                is_new = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", body)
                 if (
                     is_new
                     and score.matched_profiles

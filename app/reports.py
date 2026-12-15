@@ -35,6 +35,8 @@ class HourlyStats:
     grey_zone_active: int = 0
     manual_ready: int = 0
     manual_ready_titles: tuple[str, ...] = ()
+    needs_decision: int = 0
+    needs_decision_titles: tuple[str, ...] = ()
 
 
 def _naive_utc_now() -> datetime:
@@ -109,6 +111,17 @@ def collect_hourly_stats(
         f"#{application_id} {title} ({platform.upper()})"
         for application_id, title, platform in manual_ready_rows
     )
+    # These accumulate until a human acknowledges them (POST
+    # /api/notifications/{id}/acknowledge); otherwise a vacancy that failed the
+    # hard evidence filter is surfaced once as a chat message and then lost.
+    needs_decision_rows = list(
+        db.scalars(
+            select(Notification)
+            .where(Notification.kind == "vacancy_not_eligible", Notification.status == "pending")
+            .order_by(Notification.created_at.desc())
+        )
+    )
+    needs_decision_titles = tuple(f"#{row.id} {row.title}" for row in needs_decision_rows[:10])
     return HourlyStats(
         since=since,
         until=until,
@@ -125,6 +138,8 @@ def collect_hourly_stats(
         grey_zone_active=grey_active,
         manual_ready=len(manual_ready_rows),
         manual_ready_titles=manual_ready_titles,
+        needs_decision=len(needs_decision_rows),
+        needs_decision_titles=needs_decision_titles,
     )
 
 
@@ -143,11 +158,20 @@ def build_hourly_report_text(stats: HourlyStats) -> str:
         f"🔔 Новых уведомлений: {stats.notifications}",
         f"💬 Новых входящих сообщений Djinni: {stats.chat_messages}",
         f"📨 Готовы к отправке вручную: {stats.manual_ready}",
+        f"🟠 Ждут решения (не прошли жёсткий фильтр): {stats.needs_decision}",
     ]
     if stats.submitted_titles:
         lines.extend(["", "Отправленные:", *[f"• {title}" for title in stats.submitted_titles]])
     if stats.manual_ready_titles:
         lines.extend(["", "Ожидают ручной отправки:", *[f"• {title}" for title in stats.manual_ready_titles]])
+    if stats.needs_decision_titles:
+        lines.extend([
+            "",
+            "Ждут решения (отметить решённым: POST /api/notifications/{id}/acknowledge, либо кнопкой в веб-интерфейсе):",
+            *[f"• {title}" for title in stats.needs_decision_titles],
+        ])
+        if stats.needs_decision > len(stats.needs_decision_titles):
+            lines.append(f"… и ещё {stats.needs_decision - len(stats.needs_decision_titles)}.")
     return "\n".join(lines)
 
 

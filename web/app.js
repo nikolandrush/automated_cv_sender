@@ -119,7 +119,7 @@ function renderAgent() {
   const agent = state.agent || {};
   const latest = agent.latest_run;
   $('#agent-summary').textContent = agent.enabled ? `Enabled · every ${agent.poll_interval_minutes} minutes · pending notifications: ${agent.pending_notifications}` : `Disabled · manual cycle available · pending notifications: ${agent.pending_notifications ?? 0}`;
-  $('#agent-notifications').innerHTML = state.notifications.length ? state.notifications.map((item) => `<div class="list-item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.body)} · ${escapeHtml(item.status)}</small></div>`).join('') : `<div class="list-item"><strong>No pending notifications</strong><small>${latest ? `Last run #${escapeHtml(latest.id)}: ${escapeHtml(latest.status)}` : 'No agent run recorded yet.'}</small></div>`;
+  $('#agent-notifications').innerHTML = state.notifications.length ? state.notifications.map((item) => `<div class="list-item"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.body)} · ${escapeHtml(item.status)}</small><button type="button" class="ack-notification" data-ack-notification="${item.id}">Resolved (Решено)</button></div>`).join('') : `<div class="list-item"><strong>No pending notifications</strong><small>${latest ? `Last run #${escapeHtml(latest.id)}: ${escapeHtml(latest.status)}` : 'No agent run recorded yet.'}</small></div>`;
 }
 function renderAll() {
   const submitted = state.applications.filter((item) => item.status === 'submitted').length;
@@ -318,6 +318,12 @@ $('#interview-form').addEventListener('submit', async (event) => {
   try { const result = await api('/api/interviews', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ application_id: Number(form.get('application_id')), title: form.get('title'), topic: form.get('topic'), starts_at: new Date(form.get('starts_at')).toISOString(), ends_at: new Date(form.get('ends_at')).toISOString() }) }); output.textContent = JSON.stringify(result, null, 2); formElement.reset(); await loadDashboardSafe(); } catch (error) { output.textContent = error.message; }
 });
 document.addEventListener('click', async (event) => {
+  const ack = event.target.closest('[data-ack-notification]');
+  if (ack) {
+    ack.disabled = true;
+    try { await api(`/api/notifications/${ack.dataset.ackNotification}/acknowledge`, { method: 'POST' }); await loadDashboardSafe(); } catch (error) { ack.disabled = false; alert(error.message); }
+    return;
+  }
   const review = event.target.closest('[data-matching-review]');
   if (review) { const output = $('#matching-review-output'); output.innerHTML = 'Calculating review…'; try { renderMatchingReview(await api(`/api/vacancies/${review.dataset.matchingReview}/matching-review`)); } catch (error) { output.textContent = error.message; } return; }
   const connect = event.target.closest('#connect-calendar');
