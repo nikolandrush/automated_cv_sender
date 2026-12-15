@@ -9,7 +9,7 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-Applied AI Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years focused on LLM-powered products, retrieval systems, recommendation services, and forecasting workflows since 2021. Strongest experience covers Python, SQL/PostgreSQL, FastAPI, LangGraph, LangChain, embeddings, hybrid retrieval, local Ollama inference, and evidence-grounded AI service design.
+Applied AI Engineer with 10+ years of commercial ML/AI experience (2016–present) and dedicated LLM-powered products, retrieval systems, recommendation services, and forecasting workflows since 2023. Strongest experience covers Python, SQL/PostgreSQL, FastAPI, LangGraph, LangChain, embeddings, hybrid retrieval, local Ollama inference, and evidence-grounded AI service design.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
@@ -42,22 +42,29 @@ Applied AI Engineer with 10+ years of commercial ML/AI experience (2016–presen
 - Computer vision, NLP, and chatbot projects (document classification, dialogue systems, text parsing, image labelling, spam detection, time-series forecasting); full chronology in the master CV.
 
 ### Selected Projects
+
+**Featured Projects:**
+
 #### AI Event Assistant — Event-Tech Platform
-**AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
+**ExpoPlatform | AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
 - Built a multi-tenant FastAPI assistant for natural-language questions over live event data.
 - Implemented LangGraph state orchestration, PostgreSQL checkpoints, turn idempotency, SSE, tenant-aware pools, deterministic SQL/grounding, and AMQP/TLS recommendation integration.
 
 #### Enterprise RAG Knowledge Assistant
-**AI / Backend Engineer contribution | Feb 2026–Aug 2026**
+**ExpoPlatform | AI / Backend Engineer contribution | Feb 2026–Aug 2026**
 - Implemented context construction, source attribution, hierarchical chunks, dense+sparse retrieval, BM25, Qdrant, CrossEncoder reranking, thresholding, and access filtering.
 
-#### Real-Time Event Recommendation Platform
-**Software / ML Engineer contribution | Jul 2025–Aug 2026**
-- Developed candidate filtering, category-similarity scoring, penalty application, ranking, feature-store synchronisation, and PostgreSQL/pgvector flows.
-
 #### SPEKTR News Forecasting and Local AI Pipelines
-**Applied AI project**
+**SoftTeco client project | Jul–Dec 2025**
 - Built ingestion, normalisation, relevance classification, entity extraction, embeddings, clustering, temporal links, forecasting outputs, and local Ollama/Qwen routing with retries and caching.
+
+**Additional Applied AI Projects:**
+- **Real-Time Event Recommendation Platform** (ExpoPlatform, Jul 2025–Aug 2026) — candidate filtering, category-similarity scoring, penalty application, ranking, feature-store synchronisation, and PostgreSQL/pgvector flows.
+- **Company-knowledge chatbot** (SoftTeco, Aug–Dec 2023) — replaced a Whoosh/spaCy/Keras/BERT search path with LlamaIndex-based real-time retrieval and streaming.
+- **Crypto transaction database assistant** (SoftTeco, Oct 2024–Jan 2025) — natural-language-to-GraphQL chatbot plus a RAG-style knowledge base (LangChain, Weaviate).
+- **Correspondence-analysis chatbot** (SoftTeco, Jan–May 2025) — fine-tuned ModernBERT classifier (~500 labeled examples) for query routing, with SQL/vector/Cypher retrieval (PostgreSQL, Weaviate, Neo4j).
+- **Telehealth nutrition RAG layer** (MeYes, Feb–Jun 2024) — LlamaIndex retrieval layer adding plan variety on AWS.
+- **Confidential Defense-Sector Engagements** (employer and project names withheld) — geospatial data processing/mapping, document/audio-derived retrieval pipelines, and secure document storage. No operational specifics disclosed.
 
 ### Education
 Kharkiv National University of Radio Electronics.

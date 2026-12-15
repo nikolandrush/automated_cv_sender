@@ -9,7 +9,7 @@
 - Location: Ukraine; open to international remote work
 
 ### Professional Summary
-AI Platform and Inference Engineer with 10+ years of commercial ML/AI experience (2016–present), including 4+ years working across model-serving integrations, local LLM execution, retrieval infrastructure, data pipelines, resource lifecycle management, caching, and defensive service design since 2021. Strongest experience includes Ollama/Qwen routing, model metadata and mismatch safeguards, PostgreSQL-backed state, FastAPI services, RAG/recommendation pipelines, retries, thresholds, access boundaries, and explainable failure handling.
+AI Platform and Inference Engineer with 10+ years of commercial ML/AI experience (2016–present) and dedicated work across model-serving integrations, local LLM execution, retrieval infrastructure, data pipelines, resource lifecycle management, caching, and defensive service design since 2023. Strongest experience includes Ollama/Qwen routing, model metadata and mismatch safeguards, PostgreSQL-backed state, FastAPI services, RAG/recommendation pipelines, retries, thresholds, access boundaries, and explainable failure handling.
 
 ### Technical Skills
 | Area | Technologies | Period / context |
@@ -39,27 +39,27 @@ AI Platform and Inference Engineer with 10+ years of commercial ML/AI experience
 
 #### Earlier Machine Learning Engineering — Contract/Freelance Projects
 **2016–2021**
-- Computer vision, NLP, and chatbot projects building toward production ML engineering; full chronology in the master CV.
+- Automated text parser (crawler/bs4/justext pipeline, 2019–2020) and image labelling (CNN/GAN theme detection, 2019), building toward production ML engineering; full chronology with dates in the master CV.
 
 
 ### Selected Projects
+
+**Featured Projects:**
+
 #### AI Event Assistant — Multi-Tenant AI Platform
-**AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
+**ExpoPlatform | AI Engineer / sole AI/ML owner | Apr 2026–Sep 2026**
 - Designed the boundary between LLM intent extraction and deterministic routing, SQL, permissions, grounding, and response rendering.
 - Implemented PostgreSQL checkpointing, idempotent turns, tenant-aware pools, SSE, startup diagnostics, and AMQP/TLS recommendation integration.
 - Packaged the service for Docker and AWS ECS/Fargate, ECR, CloudWatch, Secrets Manager, and CI/CD paths.
 
 #### Local Inference and Model Lifecycle Controls
-**Applied AI platform projects**
+**SPEKTR, SoftTeco client project | Jul–Dec 2025**
 - Implemented fast/heavy model routing, retry/fallback logic, persistent decision caching, VRAM-aware management, explicit local-versus-hosted boundaries, and embedding mismatch detection.
 
-#### Enterprise RAG Knowledge Assistant
-**AI / Backend Engineer contribution | Feb 2026–Aug 2026**
-- Worked across retrieval/generation services, hierarchical chunking, Qdrant dense/sparse search, reranking, PostgreSQL metadata, source attribution, and access filtering.
-
-#### Real-Time Event Recommendation Platform
-**Software / ML Engineer contribution | Jul 2025–Aug 2026**
-- Built/maintained online scoring, feature-store synchronisation, post-processing, cache layers, RabbitMQ flows, and event-oriented service controls.
+**Additional Platform/Inference Projects:**
+- **Enterprise RAG Knowledge Assistant** (ExpoPlatform, Feb 2026–Aug 2026) — retrieval/generation services, hierarchical chunking, Qdrant dense/sparse search, reranking, PostgreSQL metadata, source attribution, and access filtering.
+- **Real-Time Event Recommendation Platform** (ExpoPlatform, Jul 2025–Aug 2026) — online scoring, feature-store synchronisation, post-processing, cache layers, RabbitMQ flows, and event-oriented service controls.
+- **Confidential Defense-Sector Engagements** (employer and project names withheld) — local/hosted provider routing, model metadata and mismatch safeguards, and offline-fallback inference paths for document/audio retrieval. No operational specifics disclosed.
 
 ### Education
 Kharkiv National University of Radio Electronics.
