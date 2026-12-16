@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 from app.sources.base import ParsedPosting
 
@@ -436,13 +436,17 @@ class DjinniBrowserAdapter:
             result.append(DjinniResume(name=_clean(await link.text_content()) or "CV", url=await link.get_attribute("href")))
         return result
 
-    async def fetch_chat_inbox(self) -> tuple[str | None, list[DjinniChatThreadInfo]]:
+    async def fetch_chat_inbox(self, *, bucket: str = "awaiting") -> tuple[str | None, list[DjinniChatThreadInfo]]:
         """Read the authenticated Djinni inbox without changing any thread state.
 
         Only real conversations (``div.proposal[data-id]``) are returned;
         suggested-vacancy cards are ignored. No message is ever sent.
+
+        ``bucket`` selects which Djinni inbox tab to read: ``awaiting`` (new
+        recruiter messages), ``apply`` (sent applications still waiting on a
+        reply), or ``archive``.
         """
-        page = await self._page(f"{self.config.base_url.rstrip('/')}/my/inbox/?bucket=awaiting")
+        page = await self._page(f"{self.config.base_url.rstrip('/')}/my/inbox/?bucket={bucket}")
         await page.wait_for_timeout(400)
         candidate_name = await _first_text(page, ".user-name")
         payloads = await page.locator("div.proposal[data-id]").evaluate_all(
@@ -496,6 +500,75 @@ class DjinniBrowserAdapter:
             parse_djinni_chat_message(payload, candidate_name=candidate_name, recruiter=recruiter)
             for payload in payloads
         ]
+
+    async def send_chat_message(self, thread_url: str, message: str) -> dict[str, Any]:
+        """Send a plain follow-up message in an existing Djinni conversation.
+
+        There is no attachment field in this form; Djinni only lets the CV
+        shared with a thread be changed separately, via ``update_attached_cv``.
+        """
+        page = await self._page(thread_url)
+        box = page.locator("form.js-inbox-reply-form textarea[name='message']").first
+        if not await box.count():
+            raise DjinniBrowserError("Reply box was not found on the thread page")
+        await box.fill(message)
+        submit = page.locator("form.js-inbox-reply-form button[type=submit]").first
+        if not await submit.count():
+            raise DjinniBrowserError("Reply submit control was not found")
+        await submit.click()
+        await page.wait_for_timeout(800)
+        return {"status": "sent", "url": thread_url}
+
+    async def read_attached_cv(self, thread_url: str) -> str | None:
+        """Return the CV filename currently shared with this application thread.
+
+        The visible label is CSS-truncated, so the real filename is taken
+        from the download link's URL path instead.
+        """
+        page = await self._page(thread_url)
+        link = page.locator("#cv_shared_block a[href*='.pdf']").first
+        if not await link.count():
+            return None
+        href = await link.get_attribute("href")
+        if not href:
+            return None
+        return unquote(urlsplit(href).path.rsplit("/", 1)[-1]) or None
+
+    async def update_attached_cv(self, thread_url: str, cv_filename: str) -> dict[str, Any]:
+        """Switch the CV shared with this thread to one already uploaded to Djinni.
+
+        Matches ``cv_filename`` against the ``data-cv-name`` of each option in
+        the site's own CV picker; nothing is changed if no exact match exists.
+        """
+        page = await self._page(thread_url)
+        toggle = page.locator("#cv_shared_block [data-bs-toggle='dropdown']").first
+        if not await toggle.count():
+            raise DjinniBrowserError("CV menu toggle was not found on the thread page")
+        await toggle.click()
+        change_link = page.get_by_text("Змінити резюме").first
+        if not await change_link.count():
+            raise DjinniBrowserError("'Change CV' option was not found")
+        await change_link.click()
+        await page.wait_for_timeout(500)
+        select = page.locator("select[name='cv_file_upload_id']").first
+        if not await select.count():
+            raise DjinniBrowserError("CV picker did not open")
+        option_value = await select.evaluate(
+            "(el, wanted) => { const opt = Array.from(el.options).find(o => o.dataset.cvName === wanted); return opt ? opt.value : null; }",
+            cv_filename,
+        )
+        if option_value is None:
+            return {"status": "not_found", "cv_filename": cv_filename}
+        current_value = await select.evaluate("el => el.value")
+        if current_value == option_value:
+            return {"status": "unchanged", "cv_filename": cv_filename}
+        await select.select_option(value=option_value)
+        submit = page.locator("#cv_form button[name='share_cv']").first
+        if not await submit.count():
+            raise DjinniBrowserError("CV update submit control was not found")
+        await submit.click()
+        await page.wait_for_timeout(800)
+        return {"status": "updated", "cv_filename": cv_filename}
 
     async def fetch_jobs(self, search_url: str | None = None) -> list[ParsedPosting]:
         page = await self._page(search_url or f"{self.config.base_url.rstrip('/')}/my/dashboard/")
