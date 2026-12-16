@@ -360,7 +360,11 @@ class DjinniBrowserAdapter:
         current = page.url.casefold()
         if "/login" in current or "/auth" in current:
             raise DjinniAuthenticationRequired("Authorize Djinni in the visible dedicated Playwright browser first")
-        blocked = await page.locator("text=/captcha|verification|two-factor|двухфактор|підтвердження/i").count()
+        blocked = await page.locator(
+            "text=/captcha|recaptcha|hcaptcha|verify you are human|i.?m not a robot"
+            "|two-factor authentication|двофакторна автентифікація|двухфакторная аутентификация"
+            "|введіть код підтвердження|введите код подтверждения/i"
+        ).count()
         if blocked:
             raise DjinniAutomationBlocked("Djinni requested CAPTCHA/MFA or additional verification; no bypass was attempted")
         return page

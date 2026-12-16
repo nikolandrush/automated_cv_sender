@@ -94,7 +94,8 @@ async def _collect_questions(form) -> list[dict[str, object]]:
                 else:
                     option_label = await option.evaluate(
                         """(el) => {
-                            const label = el.closest('label');
+                            const linked = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+                            const label = linked || el.closest('label');
                             return label ? label.innerText : '';
                         }"""
                     )
@@ -127,7 +128,8 @@ async def _fill_question_answers(form, questions: list[dict[str, object]], answe
                 option = option_fields.nth(option_index)
                 option_label = await option.evaluate(
                     """(el) => {
-                        const label = el.closest('label');
+                        const linked = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+                        const label = linked || el.closest('label');
                         return label ? label.innerText : '';
                     }"""
                 )

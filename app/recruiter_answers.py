@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.config import settings
 from app.normalization import normalize_text
 
 
@@ -28,11 +29,12 @@ def _has(pattern: str, text: str) -> bool:
 # Ordered rules: the first matching rule wins. More specific questions must come
 # before the generic "years of experience" fallback.
 _RULES: list[tuple[str, str, str]] = [
-    # Salary: no number is stored anywhere, so answer with a neutral position.
+    # Salary: quote the expectation set on the candidate's own profile, not a
+    # vague non-answer.
     (
         r"\bsalary\b|\bcompensation\b|\bзарплат|\bвинагород",
-        "I am open to discussing compensation based on the role's scope and the total package.",
-        "neutral-salary-policy",
+        f"My salary expectation is from ${settings.candidate_min_salary_usd}/month (gross, USD), depending on the role's scope and the total package.",
+        "candidate profile salary expectation",
     ),
     # English level from the CV.
     (
