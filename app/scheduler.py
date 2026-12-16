@@ -9,6 +9,7 @@ from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
 from app.reports import send_hourly_report
 from app.workatastartup_chat import poll_workatastartup_chat
+from app.workatastartup_submission import submit_ready_applications as submit_ready_workatastartup_applications
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ async def autonomous_loop(stop_event: asyncio.Event) -> None:
             AgentOrchestrator(db).run_once()
             if settings.autonomous_auto_submit:
                 await submit_ready_applications(db)
+                await submit_ready_workatastartup_applications(db)
         except Exception:
             logger.exception("Autonomous agent cycle failed")
         finally:

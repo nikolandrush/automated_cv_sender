@@ -66,7 +66,6 @@ def test_build_postings_keeps_only_matched_job_ids() -> None:
     assert posting.posted_at is not None and posting.posted_at.year == 2026
     assert "Stage: Seed" in posting.description
     assert "YC batch: W24" in posting.description
-    assert "Role focus: AI Engineer" in posting.description
 
 
 def test_build_postings_notes_undisclosed_funding_stage() -> None:

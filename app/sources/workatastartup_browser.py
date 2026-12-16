@@ -54,6 +54,23 @@ class WorkAtStartupAuthenticationRequired(WorkAtStartupBrowserError):
     """The dedicated browser profile is not authenticated."""
 
 
+class WorkAtStartupAlreadyApplied(WorkAtStartupBrowserError):
+    """The site reports that this candidate already applied to this job."""
+
+
+class WorkAtStartupApplicationQuestions(WorkAtStartupBrowserError):
+    """The apply form requires answers that are not verified facts.
+
+    The adapter must not invent an engineer's personal narrative (projects,
+    production incidents, lifestyle commitments). Unresolved questions are
+    surfaced to the user instead, exactly like Djinni's recruiter questions.
+    """
+
+    def __init__(self, questions: list[str]) -> None:
+        self.questions = questions
+        super().__init__("Work at a Startup apply form requires user answers: " + "; ".join(questions))
+
+
 DEFAULT_COMPANY_STAGES = ("seed", "series_a", "growth", "scale")
 
 
@@ -183,15 +200,7 @@ def build_postings_from_api_payloads(
             if job_id not in matched_job_ids or job_id in seen_ids:
                 continue
             seen_ids.add(job_id)
-            # Every job here was returned by an eng_type:ai Algolia search, but
-            # WaS job titles are often generic startup titles ("Founding
-            # Engineer", "Member of Technical Staff") that never literally
-            # name the role, which would otherwise make the generic
-            # title/description role-profile match (shared with the other
-            # sources) find no direction match at all and reject a genuinely
-            # on-profile AI role. State the confirmed fact explicitly instead.
-            job_header = f"{header} | Role focus: AI Engineer"
-            description_parts = [job_header, one_liner, job.get("description") or ""]
+            description_parts = [header, one_liner, job.get("description") or ""]
             result.postings.append(
                 ParsedPosting(
                     platform=platform,
@@ -334,6 +343,98 @@ class WorkAtStartupBrowserAdapter:
         )
         result.pages_scanned = pages_scanned
         return result
+
+    async def submit_application(self, job_url: str, message: str, *, resolve_answers: Any) -> dict[str, Any]:
+        """Open a job's Apply modal and submit it if every question is answerable.
+
+        ``resolve_answers`` is ``app.recruiter_answers.resolve_answers`` (passed
+        in rather than imported here to avoid a layering dependency from the
+        source adapter onto the answer-resolution module). Any question the
+        resolver cannot map to a verified fact aborts the submission before
+        anything is sent: this method never invents a candidate's personal
+        narrative, project history or lifestyle preferences.
+        """
+        page = await self._page(job_url)
+        # The job page is a client-rendered SPA: domcontentloaded fires before
+        # React mounts the Apply control.
+        await page.wait_for_load_state("networkidle")
+        await page.wait_for_timeout(1000)
+        apply_button = page.locator("button:has-text('Apply'), a:has-text('Apply')").first
+        if not await apply_button.count():
+            body = (await page.locator("body").inner_text()).casefold()
+            if "applied" in body or "already applied" in body:
+                raise WorkAtStartupAlreadyApplied("Work at a Startup reports this job was already applied to")
+            raise WorkAtStartupBrowserError("Apply control was not found on the job page")
+        await apply_button.click()
+        await page.wait_for_timeout(800)
+
+        dialog = page.locator("[role=dialog]").first
+        if not await dialog.count():
+            raise WorkAtStartupBrowserError("Apply dialog did not open")
+
+        question_blocks = await dialog.evaluate(
+            """(el) => {
+                const blocks = [];
+                el.querySelectorAll('div.mt-3').forEach((block, index) => {
+                    const p = block.querySelector('p');
+                    if (!p) return;
+                    const textarea = block.querySelector('textarea');
+                    const radios = Array.from(block.querySelectorAll('input[type=radio]'));
+                    if (!textarea && radios.length === 0) return;
+                    blocks.push({
+                        index,
+                        label: p.innerText.replace(/\\s*\\*\\s*$/, '').trim(),
+                        type: radios.length ? 'radio' : 'text',
+                        options: radios.map(r => (r.closest('label') || {}).innerText || ''),
+                        radio_name: radios.length ? radios[0].name : null,
+                    });
+                });
+                return blocks;
+            }"""
+        )
+        items = [
+            {
+                "name": block.get("radio_name") or f"q_{block['index']}",
+                "label": block["label"],
+                "type": block["type"],
+                "options": [opt.strip() for opt in block.get("options", []) if opt.strip()],
+            }
+            for block in question_blocks
+        ]
+        answers, unresolved = resolve_answers(items)
+        if unresolved:
+            await page.keyboard.press("Escape")
+            raise WorkAtStartupApplicationQuestions(unresolved)
+
+        message_field = dialog.locator("#apply-message, textarea").first
+        await message_field.fill(message)
+        for block in question_blocks:
+            name = block.get("radio_name") or f"q_{block['index']}"
+            answer = answers.get(name)
+            if answer is None:
+                continue
+            if block["type"] == "radio":
+                option = dialog.locator(f"input[type=radio][name='{block['radio_name']}']").locator(
+                    "xpath=.."
+                ).filter(has_text=answer.text)
+                if await option.count():
+                    await option.first.click()
+            else:
+                index = block["index"]
+                textarea = dialog.locator("div.mt-3").nth(index).locator("textarea")
+                if await textarea.count():
+                    await textarea.fill(answer.text)
+
+        send_button = dialog.locator("button:has-text('Send')").first
+        if not await send_button.count():
+            raise WorkAtStartupBrowserError("Apply dialog Send control was not found")
+        await send_button.click()
+        await page.wait_for_timeout(1500)
+        if await dialog.count():
+            body = (await dialog.inner_text()).casefold()
+            if "character" in body or "required" in body:
+                raise WorkAtStartupBrowserError(f"Work at a Startup rejected the application form: {body[:300]}")
+        return {"status": "submitted", "reference": page.url}
 
     async def fetch_inbox(self) -> list[WorkAtStartupThreadInfo]:
         """Best-effort read of the conversations list.
