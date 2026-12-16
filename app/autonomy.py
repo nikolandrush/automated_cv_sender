@@ -7,7 +7,7 @@ an unavailable adapter as a successful submission.
 from dataclasses import dataclass, replace as dataclasses_replace
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -149,7 +149,19 @@ class AgentOrchestrator:
         """
         if vacancy is None or posting is None:
             return "no_posting"
-        existing = self.db.scalar(select(Application).where(or_(Application.posting_id == posting.id, Application.vacancy_id == vacancy.id)))
+        # Only one application per *posting* is blocked here. The same vacancy
+        # cross-posted on several platforms (e.g. Djinni and Work at a
+        # Startup) is now applied to on each one separately, to raise the
+        # odds the candidate gets noticed; a second posting on the same
+        # platform (a repost) still counts as already applied.
+        existing = self.db.scalar(
+            select(Application).where(
+                or_(
+                    Application.posting_id == posting.id,
+                    and_(Application.vacancy_id == vacancy.id, Application.submission_platform == posting.platform.casefold()),
+                )
+            )
+        )
         if existing is not None:
             return "already_applied"
         profiles = list(self.db.scalars(select(ResumeProfile).where(ResumeProfile.status != "archived").order_by(ResumeProfile.id)))
