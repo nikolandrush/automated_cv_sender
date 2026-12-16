@@ -22,7 +22,7 @@ from app.config import settings
 from app.db import engine
 from app.grey_zone import is_grey_zone_approved, parse_confidence
 from app.models import Application, ApplicationStatusHistory, Notification
-from app.recruiter_answers import resolve_answers
+from app.recruiter_answers import append_unresolved_questions_to_bank, resolve_answers
 from app.sources.workatastartup_browser import (
     WorkAtStartupAlreadyApplied,
     WorkAtStartupApplicationQuestions,
@@ -98,6 +98,9 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
             result["submitted"] += 1
         except WorkAtStartupApplicationQuestions as exc:
             db.rollback()
+            append_unresolved_questions_to_bank(
+                exc.questions, source=f"workatastartup application #{application.id} ({application.vacancy.role_title})"
+            )
             previous = application.status
             questions = "; ".join(exc.questions)
             application.status = "needs_attention"

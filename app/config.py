@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     # keyword score is high.
     autonomous_auto_submit_min_confidence: float = 0.60
     candidate_min_salary_usd: int = 4000
+    answer_bank_path: str = "data/answer_bank.yaml"
     telegram_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

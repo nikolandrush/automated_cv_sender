@@ -47,11 +47,12 @@ class _FakeSession:
         self.rolled_back = True
 
 
-def test_unanswerable_apply_questions_are_surfaced_and_do_not_block_other_applications(monkeypatch) -> None:
+def test_unanswerable_apply_questions_are_surfaced_and_do_not_block_other_applications(tmp_path, monkeypatch) -> None:
     from app import workatastartup_submission as module
 
     monkeypatch.setattr(module.settings, "autonomous_auto_submit", True)
     monkeypatch.setattr(module.settings, "workatastartup_browser_enabled", True)
+    monkeypatch.setattr(module.settings, "answer_bank_path", str(tmp_path / "answer_bank.yaml"))
 
     first = _FakeApplication(201)
     second = _FakeApplication(202)

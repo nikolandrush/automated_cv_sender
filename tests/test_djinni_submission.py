@@ -72,13 +72,14 @@ def test_djinni_submit_accepts_only_verifiable_confirmation() -> None:
     assert result.confirmation_url == "https://djinni.co/jobs/860749-test/"
 
 
-def test_recruiter_questions_are_surfaced_and_do_not_block_other_applications(monkeypatch) -> None:
+def test_recruiter_questions_are_surfaced_and_do_not_block_other_applications(tmp_path, monkeypatch) -> None:
     import asyncio
 
     from app import djinni_submission as module
 
     monkeypatch.setattr(module.settings, "autonomous_auto_submit", True)
     monkeypatch.setattr(module.settings, "djinni_browser_enabled", True)
+    monkeypatch.setattr(module.settings, "answer_bank_path", str(tmp_path / "answer_bank.yaml"))
 
     first = _FakeApplication(101)
     second = _FakeApplication(102)

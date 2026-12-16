@@ -1,0 +1,22 @@
+entries:
+- question: Do you have the work authorization to work, without sponsorship, in the
+    UK?
+  answer: ''
+  source: 'workatastartup application #92 (MorphoAI)'
+- question: This role requires 50+ hours a week. Can you commit to that?
+  answer: ''
+  source: 'workatastartup application #91 (Stacksync)'
+- question: 'Describe the most complex system you designed (not just worked on): what
+    it did, its scale in numbers, which parts were yours, and one thing that failed
+    in production.'
+  answer: ''
+  source: 'workatastartup application #91 (Stacksync)'
+- question: Have you mentored or reviewed other engineers? Who (intern, junior, peer),
+    how many, for how long?
+  answer: ''
+  source: 'workatastartup application #91 (Stacksync)'
+- question: 'Describe an AI system you shipped to real users: what does it write to,
+    what code (not prompt) stops it from doing something wrong, and one time it was
+    confidently wrong?'
+  answer: ''
+  source: 'workatastartup application #91 (Stacksync)'

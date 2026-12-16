@@ -10,7 +10,12 @@ salary numbers.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
 
 from app.config import settings
 from app.normalization import normalize_text
@@ -24,6 +29,70 @@ class Answer:
 
 def _has(pattern: str, text: str) -> bool:
     return re.search(pattern, text) is not None
+
+
+_ANSWER_BANK_LOCK = threading.Lock()
+
+
+def _answer_bank_path() -> Path:
+    return Path(settings.answer_bank_path)
+
+
+def _read_answer_bank_file() -> dict[str, Any]:
+    path = _answer_bank_path()
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle) or {}
+
+
+def _answer_bank_lookup() -> dict[str, str]:
+    """Verbatim (normalized) question -> user-supplied answer, re-read every call.
+
+    The file is small and edited by hand between runs, so no caching layer is
+    worth the staleness risk.
+    """
+    entries = _read_answer_bank_file().get("entries") or []
+    lookup: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        question = normalize_text(str(entry.get("question") or ""))
+        answer = str(entry.get("answer") or "").strip()
+        if question and answer:
+            lookup[question] = answer
+    return lookup
+
+
+def append_unresolved_questions_to_bank(questions: list[str], *, source: str) -> None:
+    """Record a question with no verified answer so the user can fill it in once.
+
+    Called whenever a Djinni or Work at a Startup submission blocks on a
+    question app.recruiter_answers could not resolve. Existing entries
+    (including ones the user has already answered) are never overwritten;
+    only genuinely new questions are appended.
+    """
+    if not questions:
+        return
+    with _ANSWER_BANK_LOCK:
+        path = _answer_bank_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = _read_answer_bank_file()
+        entries = list(data.get("entries") or [])
+        existing = {normalize_text(str(entry.get("question") or "")) for entry in entries if isinstance(entry, dict)}
+        changed = False
+        for question in questions:
+            key = normalize_text(question)
+            if not key or key in existing:
+                continue
+            entries.append({"question": question, "answer": "", "source": source})
+            existing.add(key)
+            changed = True
+        if not changed:
+            return
+        data["entries"] = entries
+        with path.open("w", encoding="utf-8") as handle:
+            yaml.safe_dump(data, handle, allow_unicode=True, sort_keys=False)
 
 
 # Ordered rules: the first matching rule wins. More specific questions must come
@@ -192,6 +261,9 @@ def resolve_answer(question: str, *, options: list[str] | None = None, field_typ
     text = normalize_text(question)
     if not text:
         return None
+    manual = _answer_bank_lookup().get(text)
+    if manual:
+        return Answer(manual, "manual answer bank")
     if _is_yes_no(options):
         for pattern, value in _YES_NO_RULES:
             if _has(pattern, text):
