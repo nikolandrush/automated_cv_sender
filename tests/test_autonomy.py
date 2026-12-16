@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
-from app.autonomy import ActionPolicy
+from app import autonomy as autonomy_module
+from app.autonomy import ActionPolicy, AgentOrchestrator
+from app.db import SessionLocal
+from app.sources.base import ParsedPosting
 
 
 def test_policy_blocks_submission_without_real_adapter() -> None:
@@ -21,3 +24,57 @@ def test_policy_allows_only_verified_draft_channel() -> None:
     application = SimpleNamespace(status="draft", submission_url="https://example.test/apply")
     decision = ActionPolicy(auto_submit=True).submit_application(application, submit_adapter_available=True)
     assert decision.allowed
+
+
+def test_resolve_placeholder_company_uses_the_public_job_page_name(monkeypatch) -> None:
+    """A Djinni RSS item with no employer name should pick up the real one.
+
+    Without this, a role already known under its real company (e.g. from DOU)
+    got re-ingested as a second Vacancy under "Unknown company", because
+    ingest_posting dedupes on (company, normalized title) and the two never
+    collide.
+    """
+    db = SessionLocal()
+    orchestrator = AgentOrchestrator(db)
+    parsed = ParsedPosting(
+        platform="djinni",
+        company_name="Unknown company",
+        role_title="Quality Engineering Manager",
+        posting_url="https://djinni.co/jobs/862771-quality-engineering-manager/",
+    )
+    monkeypatch.setattr(
+        autonomy_module,
+        "fetch_job_details",
+        lambda url: SimpleNamespace(company_name="JustMarkets Tech", location=None, work_format=None),
+    )
+    try:
+        resolved = orchestrator._resolve_placeholder_company(parsed)
+        assert resolved.company_name == "JustMarkets Tech"
+        assert resolved.role_title == parsed.role_title
+    finally:
+        db.close()
+
+
+def test_resolve_placeholder_company_leaves_a_real_name_alone(monkeypatch) -> None:
+    db = SessionLocal()
+    orchestrator = AgentOrchestrator(db)
+    parsed = ParsedPosting(platform="djinni", company_name="Acme", role_title="AI Engineer", posting_url="https://djinni.co/jobs/1/")
+
+    def _unexpected_call(url: str) -> None:
+        raise AssertionError("fetch_job_details should not run when the company is already known")
+
+    monkeypatch.setattr(autonomy_module, "fetch_job_details", _unexpected_call)
+    try:
+        assert orchestrator._resolve_placeholder_company(parsed) is parsed
+    finally:
+        db.close()
+
+
+def test_resolve_placeholder_company_skips_non_djinni_platforms() -> None:
+    db = SessionLocal()
+    orchestrator = AgentOrchestrator(db)
+    parsed = ParsedPosting(platform="dou", company_name="Unknown company", role_title="AI Engineer", posting_url="https://jobs.dou.ua/vacancies/1/")
+    try:
+        assert orchestrator._resolve_placeholder_company(parsed) is parsed
+    finally:
+        db.close()

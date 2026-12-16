@@ -4,7 +4,7 @@ The orchestrator persists every run and creates user notifications for work that
 cannot be completed safely. It never treats a click, a prepared application, or
 an unavailable adapter as a successful submission.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dataclasses_replace
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select, text
@@ -14,7 +14,8 @@ from app.config import settings
 from app.cover_letter import build_cover_letter
 from app.db import engine
 from app.grey_zone import backfill_application_confidence, send_grey_zone_backfill_digest
-from app.ingestion import PostingIdentityConflict, ingest_posting
+from app.ingestion import PLACEHOLDER_COMPANIES, PostingIdentityConflict, ingest_posting
+from app.normalization import normalize_text as _normalize_company_text
 from app.models import AgentRun, Application, ApplicationStatus, ApplicationStatusHistory, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
 from app.resume_generator import AdaptedResumeProvider
 from app.scoring import matches_search_profile, score_vacancy
@@ -86,6 +87,33 @@ class AgentOrchestrator:
             self.db.flush()
             return notification
         return None
+
+    def _resolve_placeholder_company(self, parsed):
+        """Replace a missing/"Unknown company" RSS company name with the real one.
+
+        Djinni's RSS feed omits the employer for many items, which used to
+        create a second ``Vacancy`` under the placeholder company even when
+        the same role already exists (correctly identified) from another
+        source — ``ingest_posting`` dedupes on (company, normalized title),
+        and two different companies never collide. The public job page's own
+        JSON-LD almost always has the real name, so this reads that before
+        the posting is deduped, instead of after a duplicate already exists.
+        """
+        if (parsed.platform or "").casefold() != "djinni":
+            return parsed
+        if _normalize_company_text(parsed.company_name) not in PLACEHOLDER_COMPANIES:
+            return parsed
+        url = parsed.application_url or parsed.posting_url
+        if not url:
+            return parsed
+        try:
+            details = fetch_job_details(url)
+        except Exception:  # noqa: BLE001 - this is a best-effort lookup, never fatal
+            return parsed
+        company_name = (details.company_name or "").strip()
+        if not company_name or _normalize_company_text(company_name) in PLACEHOLDER_COMPANIES:
+            return parsed
+        return dataclasses_replace(parsed, company_name=company_name)
 
     def _enrich_vacancy(self, posting, vacancy, *, notify: bool = True) -> bool:
         """Fill missing structured location/work format from the public job page."""
@@ -405,6 +433,7 @@ class AgentOrchestrator:
             conflicts = 0
             for parsed in result.postings:
                 try:
+                    parsed = self._resolve_placeholder_company(parsed)
                     vacancy, posting, _match_type, _warning = ingest_posting(parsed, self.db)
                 except PostingIdentityConflict:
                     conflicts += 1
@@ -576,6 +605,7 @@ class AgentOrchestrator:
                         for parsed in adapter.parse_many(adapter.fetch(), source.base_url):
                             summary["postings_seen"] = int(summary["postings_seen"]) + 1
                             try:
+                                parsed = self._resolve_placeholder_company(parsed)
                                 _vacancy, _posting, _match_type, _warning = ingest_posting(parsed, self.db)
                                 summary["postings_ingested"] = int(summary["postings_ingested"]) + 1
                                 outcome = self._prepare_application(_posting, _vacancy)
