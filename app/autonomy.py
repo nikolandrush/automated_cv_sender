@@ -168,24 +168,15 @@ class AgentOrchestrator:
         if review_required:
             eligible_ranking = [item for item in matching.get("ranking", []) if item.get("status") == "ELIGIBLE"]
             if not eligible_ranking:
+                # Deliberately silent (Notification row only, no Telegram send): this
+                # branch fires for every vacancy that merely matched a role keyword
+                # but has no usable CV at all, which in practice includes a lot of
+                # titles that are not actually relevant (e.g. "Quality Engineering
+                # Manager"); alerting on all of them turned into noise. See the
+                # 2026-12-16 incident where this was briefly wired to Telegram.
                 if notify:
                     reason = str(matching.get("reason") or "Semantic matching requires user review; no application was created.")
-                    notification = self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", reason)
-                    if notification is not None:
-                        platform_label = next((item.platform for item in vacancy.postings if item.platform), "source")
-                        message_id = send_telegram_message_with_button(
-                            build_review_needed_message(
-                                title=vacancy.role_title,
-                                company=getattr(getattr(vacancy, "company", None), "name", None),
-                                location=vacancy.location,
-                                work_format=vacancy.work_format,
-                                reason=reason,
-                                url=posting.application_url or posting.posting_url,
-                                platform=platform_label,
-                            ),
-                            notification_id=notification.id,
-                        )
-                        notification.telegram_message_id = message_id
+                    self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", reason)
                 return "semantic_review"
             # An eligible vacancy with an uncertain CV choice is still worth a
             # review draft. Draft applications are never auto-submitted.
@@ -288,7 +279,14 @@ class AgentOrchestrator:
             review_notification = None
             if notify:
                 review_notification = self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", f"Draft application created with suggested CV {profile.name}. {review_reason}. It will not be submitted automatically; review it in the application list and promote it to ready_for_submission to submit.")
-            if not grey_zone_sent:
+            # Below the grey-zone floor the embedding model itself is saying this is
+            # a weak match (e.g. a management/QA vacancy that merely mentions "AI
+            # agents" in its description, with no real direction match); alerting
+            # on every such draft regardless of confidence is what turned this into
+            # noise. The draft is still created for review in the application list,
+            # it just does not interrupt Telegram.
+            worth_alerting = match_confidence >= settings.telegram_grey_zone_min
+            if not grey_zone_sent and worth_alerting:
                 if review_notification is not None:
                     message_id = send_telegram_message_with_button(message, notification_id=review_notification.id)
                     review_notification.telegram_message_id = message_id
