@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # A relevant vacancy that fails a hard requirement is surfaced for a manual
     # decision instead of being silently dropped.
     telegram_manual_review_min_score: int = 50
+    # How often the "✅ Отметить решённым" buttons under Telegram messages are
+    # checked for presses (short-poll getUpdates; no public webhook is set up).
+    telegram_updates_poll_seconds: int = 5
     dou_automation_consent: bool = False
     local_llm_enabled: bool = False
     local_llm_base_url: str = "http://127.0.0.1:11434"

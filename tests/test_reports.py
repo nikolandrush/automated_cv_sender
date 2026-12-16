@@ -15,6 +15,7 @@ def test_pending_vacancy_not_eligible_notification_recurs_until_acknowledged() -
             title="djinni vacancy not eligible: Needs Decision Test Role",
             body="Score 55/100. Missing required terms: kubernetes. https://djinni.co/jobs/4242/",
             status="pending",
+            telegram_message_id=777,
         )
         db.add(notification)
         db.commit()

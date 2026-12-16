@@ -111,13 +111,21 @@ def collect_hourly_stats(
         f"#{application_id} {title} ({platform.upper()})"
         for application_id, title, platform in manual_ready_rows
     )
-    # These accumulate until a human acknowledges them (POST
-    # /api/notifications/{id}/acknowledge); otherwise a vacancy that failed the
-    # hard evidence filter is surfaced once as a chat message and then lost.
+    # These accumulate until acknowledged, either by tapping "✅ Отметить
+    # решённым" under the Telegram message itself or via POST
+    # /api/notifications/{id}/acknowledge. Only notifications that actually
+    # reached Telegram (telegram_message_id is set) count here: most
+    # "vacancy_not_eligible" rows never crossed the review-score threshold and
+    # were never shown to anyone, so counting every one of them turned this
+    # into noise instead of a real queue.
     needs_decision_rows = list(
         db.scalars(
             select(Notification)
-            .where(Notification.kind == "vacancy_not_eligible", Notification.status == "pending")
+            .where(
+                Notification.kind.in_(("vacancy_not_eligible", "resume_selection_required", "grey_zone_vacancy")),
+                Notification.status == "pending",
+                Notification.telegram_message_id.isnot(None),
+            )
             .order_by(Notification.created_at.desc())
         )
     )

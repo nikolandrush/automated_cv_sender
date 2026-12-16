@@ -23,7 +23,7 @@ from app.sources.djinni_details import fetch_job_details
 from app.sources.djinni_search import collect_postings
 from app.sources.dou import DOUAdapter
 from app.sources.djinni import DjinniAdapter
-from app.telegram import build_grey_zone_message, build_ineligible_review_message, build_vacancy_message, send_telegram_message
+from app.telegram import build_grey_zone_message, build_ineligible_review_message, build_review_needed_message, build_vacancy_message, send_telegram_message, send_telegram_message_with_button
 
 
 AUTONOMOUS_LOCK_KEY = 73194201
@@ -69,16 +69,23 @@ class AgentOrchestrator:
         self.policy = policy or ActionPolicy()
         self._pending_notifications: set[str] = set()
 
-    def _notify_once(self, kind: str, title: str, body: str) -> bool:
+    def _notify_once(self, kind: str, title: str, body: str) -> Notification | None:
+        """Create the Notification row once per dedupe key and return it (or None if it already existed).
+
+        Flushed immediately so callers get a real ``id`` to put in a Telegram
+        button's ``callback_data`` before the row is committed.
+        """
         dedupe_key = f"{kind}:{title}"
         if dedupe_key in self._pending_notifications:
-            return False
+            return None
         existing = self.db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key))
         self._pending_notifications.add(dedupe_key)
         if existing is None:
-            self.db.add(Notification(kind=kind, dedupe_key=dedupe_key, title=title, body=body))
-            return True
-        return False
+            notification = Notification(kind=kind, dedupe_key=dedupe_key, title=title, body=body)
+            self.db.add(notification)
+            self.db.flush()
+            return notification
+        return None
 
     def _enrich_vacancy(self, posting, vacancy, *, notify: bool = True) -> bool:
         """Fill missing structured location/work format from the public job page."""
@@ -129,13 +136,13 @@ class AgentOrchestrator:
                 body = f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}."
                 if url:
                     body += f" {url}"
-                is_new = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", body)
+                notification = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", body)
                 if (
-                    is_new
+                    notification is not None
                     and score.matched_profiles
                     and score.score >= settings.telegram_manual_review_min_score
                 ):
-                    send_telegram_message(
+                    message_id = send_telegram_message_with_button(
                         build_ineligible_review_message(
                             title=vacancy.role_title,
                             company=getattr(getattr(vacancy, "company", None), "name", None),
@@ -145,8 +152,10 @@ class AgentOrchestrator:
                             missing_terms=score.missing_required_terms,
                             url=posting.application_url or posting.posting_url,
                             platform=platform,
-                        )
+                        ),
+                        notification_id=notification.id,
                     )
+                    notification.telegram_message_id = message_id
             return "not_eligible"
         # Structured details are only fetched for vacancies that already pass the
         # evidence-based prefilter, which keeps public-page requests bounded.
@@ -160,7 +169,23 @@ class AgentOrchestrator:
             eligible_ranking = [item for item in matching.get("ranking", []) if item.get("status") == "ELIGIBLE"]
             if not eligible_ranking:
                 if notify:
-                    self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", str(matching.get("reason") or "Semantic matching requires user review; no application was created."))
+                    reason = str(matching.get("reason") or "Semantic matching requires user review; no application was created.")
+                    notification = self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", reason)
+                    if notification is not None:
+                        platform_label = next((item.platform for item in vacancy.postings if item.platform), "source")
+                        message_id = send_telegram_message_with_button(
+                            build_review_needed_message(
+                                title=vacancy.role_title,
+                                company=getattr(getattr(vacancy, "company", None), "name", None),
+                                location=vacancy.location,
+                                work_format=vacancy.work_format,
+                                reason=reason,
+                                url=posting.application_url or posting.posting_url,
+                                platform=platform_label,
+                            ),
+                            notification_id=notification.id,
+                        )
+                        notification.telegram_message_id = message_id
                 return "semantic_review"
             # An eligible vacancy with an uncertain CV choice is still worth a
             # review draft. Draft applications are never auto-submitted.
@@ -171,7 +196,23 @@ class AgentOrchestrator:
         profile = next((item for item in profiles if item.id == selected_id), None)
         if profile is None:
             if notify:
-                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", "Semantic matching did not return a valid selected CV; no application was created.")
+                reason = "Semantic matching did not return a valid selected CV; no application was created."
+                notification = self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", reason)
+                if notification is not None:
+                    platform_label = next((item.platform for item in vacancy.postings if item.platform), "source")
+                    message_id = send_telegram_message_with_button(
+                        build_review_needed_message(
+                            title=vacancy.role_title,
+                            company=getattr(getattr(vacancy, "company", None), "name", None),
+                            location=vacancy.location,
+                            work_format=vacancy.work_format,
+                            reason=reason,
+                            url=posting.application_url or posting.posting_url,
+                            platform=platform_label,
+                        ),
+                        notification_id=notification.id,
+                    )
+                    notification.telegram_message_id = message_id
             return "no_resume"
         result = AdaptedResumeProvider().generate(profile, vacancy, facts)
         latest = self.db.scalar(select(func.max(ResumeVersion.version_number)).where(ResumeVersion.resume_profile_id == profile.id)) or 0
@@ -202,6 +243,13 @@ class AgentOrchestrator:
         self.db.commit()
         grey_zone_sent = False
         if settings.telegram_grey_zone_min <= match_confidence <= settings.telegram_grey_zone_max:
+            grey_notification = None
+            if notify:
+                grey_notification = self._notify_once(
+                    "grey_zone_vacancy",
+                    f"Grey zone vacancy: {vacancy.role_title}",
+                    f"Application #{application.id} created with matching confidence {match_confidence:.3f}. {review_reason}",
+                )
             grey_message = build_grey_zone_message(
                 application_id=application.id,
                 title=vacancy.role_title,
@@ -217,13 +265,12 @@ class AgentOrchestrator:
                 url=posting.application_url or posting.posting_url,
                 platform=platform,
             )
-            grey_zone_sent = send_telegram_message(grey_message)
-            if notify:
-                self._notify_once(
-                    "grey_zone_vacancy",
-                    f"Grey zone vacancy: {vacancy.role_title}",
-                    f"Application #{application.id} created with matching confidence {match_confidence:.3f}. {review_reason}",
-                )
+            if grey_notification is not None:
+                message_id = send_telegram_message_with_button(grey_message, notification_id=grey_notification.id)
+                grey_notification.telegram_message_id = message_id
+                grey_zone_sent = bool(message_id)
+            else:
+                grey_zone_sent = send_telegram_message(grey_message)
         if not auto_submit:
             company = getattr(getattr(vacancy, "company", None), "name", None)
             message = build_vacancy_message(
@@ -238,10 +285,15 @@ class AgentOrchestrator:
                 url=posting.application_url or posting.posting_url,
                 platform=platform,
             )
-            if not grey_zone_sent:
-                send_telegram_message(message)
+            review_notification = None
             if notify:
-                self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", f"Draft application created with suggested CV {profile.name}. {review_reason}. It will not be submitted automatically; review it in the application list and promote it to ready_for_submission to submit.")
+                review_notification = self._notify_once("resume_selection_required", f"CV selection required: {vacancy.role_title}", f"Draft application created with suggested CV {profile.name}. {review_reason}. It will not be submitted automatically; review it in the application list and promote it to ready_for_submission to submit.")
+            if not grey_zone_sent:
+                if review_notification is not None:
+                    message_id = send_telegram_message_with_button(message, notification_id=review_notification.id)
+                    review_notification.telegram_message_id = message_id
+                else:
+                    send_telegram_message(message)
             return "review_draft"
         if notify:
             self._notify_once("submission_requires_auth", f"{platform} application prepared: {vacancy.role_title}", f"CV and draft Application are saved. {platform} submission is handled by the authenticated submit stage.")

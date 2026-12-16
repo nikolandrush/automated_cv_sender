@@ -8,6 +8,8 @@ from app.djinni_chat import poll_djinni_chat
 from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
 from app.reports import send_hourly_report
+from app.telegram import telegram_configured
+from app.telegram_bot import poll_telegram_updates
 from app.workatastartup_chat import poll_workatastartup_chat
 from app.workatastartup_submission import submit_ready_applications as submit_ready_workatastartup_applications
 
@@ -103,6 +105,31 @@ async def workatastartup_backfill_loop(stop_event: asyncio.Event) -> None:
             logger.info("Work at a Startup backfill: %s", result)
         except Exception:
             logger.exception("Work at a Startup backfill failed")
+        finally:
+            db.close()
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break
+
+
+async def telegram_updates_loop(stop_event: asyncio.Event) -> None:
+    """Poll for "✅ Отметить решённым" button presses under Telegram messages.
+
+    Short-interval short-poll instead of a webhook, since this app has no
+    public HTTPS endpoint for Telegram to call.
+    """
+    if not telegram_configured():
+        return
+    interval = max(2, settings.telegram_updates_poll_seconds)
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            poll_telegram_updates(db)
+        except Exception:
+            logger.exception("Telegram updates poll failed")
         finally:
             db.close()
         try:

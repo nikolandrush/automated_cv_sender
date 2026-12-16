@@ -262,8 +262,18 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending")
     application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id"), index=True)
+    telegram_message_id: Mapped[int | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class TelegramBotState(Base):
+    """Tracks which Telegram updates (button presses) have already been processed."""
+
+    __tablename__ = "telegram_bot_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    last_update_id: Mapped[int | None] = mapped_column()
 
 
 class DjinniChatMonitorState(Base):

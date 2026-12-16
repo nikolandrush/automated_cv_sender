@@ -55,6 +55,35 @@ def test_send_posts_to_the_configured_chat(monkeypatch) -> None:
     assert calls[0]["json"]["text"] == "hello"
 
 
+def test_send_with_button_attaches_the_acknowledge_keyboard_and_returns_message_id(monkeypatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    class _ButtonResponse(_Response):
+        def json(self) -> dict[str, object]:
+            return {"ok": True, "result": {"message_id": 42}}
+
+    def fake_post(url: str, json: dict[str, object], timeout: float) -> _ButtonResponse:
+        calls.append({"url": url, "json": json, "timeout": timeout})
+        return _ButtonResponse()
+
+    monkeypatch.setattr(telegram.settings, "telegram_enabled", True)
+    monkeypatch.setattr(telegram.settings, "telegram_bot_token", "123:abc")
+    monkeypatch.setattr(telegram.settings, "telegram_chat_id", "@review_channel")
+    monkeypatch.setattr(telegram.httpx, "post", fake_post)
+
+    message_id = telegram.send_telegram_message_with_button("hello", notification_id=7)
+    assert message_id == 42
+    assert calls[0]["json"]["reply_markup"] == telegram.build_acknowledge_keyboard(7)
+    assert calls[0]["json"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "ack:7"
+
+
+def test_send_with_button_returns_none_when_not_configured(monkeypatch) -> None:
+    monkeypatch.setattr(telegram.settings, "telegram_enabled", False)
+    monkeypatch.setattr(telegram.settings, "telegram_bot_token", "")
+    monkeypatch.setattr(telegram.settings, "telegram_chat_id", "")
+    assert telegram.send_telegram_message_with_button("hello", notification_id=1) is None
+
+
 def test_grey_zone_message_contains_confidence_and_status() -> None:
     text = telegram.build_grey_zone_message(
         application_id=77,

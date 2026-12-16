@@ -22,7 +22,8 @@ from app.models import (AgentRun, Application, ApplicationStatusHistory, Candida
                         RoleProfile, SearchProfile, ResumeProfile, ResumeVersion, Vacancy, VacancyPosting, Interview, SemanticMatch)
 from app.scoring import score_vacancy
 from app.autonomy import AgentOrchestrator
-from app.scheduler import autonomous_loop, djinni_chat_loop, hourly_report_loop, workatastartup_backfill_loop, workatastartup_chat_loop
+from app.scheduler import autonomous_loop, djinni_chat_loop, hourly_report_loop, telegram_updates_loop, workatastartup_backfill_loop, workatastartup_chat_loop
+from app.telegram import telegram_configured
 from app.normalization import normalize_text, role_similarity
 from app.resume_generator import AdaptedResumeProvider, DraftResumeProvider
 from app.ingestion import PostingIdentityConflict, ingest_posting
@@ -51,10 +52,11 @@ async def lifespan(_app: FastAPI):
     chat_task = asyncio.create_task(djinni_chat_loop(stop_event)) if settings.djinni_browser_enabled and settings.djinni_chat_monitor_enabled else None
     was_chat_task = asyncio.create_task(workatastartup_chat_loop(stop_event)) if settings.workatastartup_browser_enabled and settings.workatastartup_chat_monitor_enabled else None
     was_backfill_task = asyncio.create_task(workatastartup_backfill_loop(stop_event)) if settings.workatastartup_browser_enabled and settings.workatastartup_backfill_enabled else None
+    telegram_updates_task = asyncio.create_task(telegram_updates_loop(stop_event)) if telegram_configured() else None
     try:
         yield
     finally:
-        if task is not None or report_task is not None or chat_task is not None or was_chat_task is not None or was_backfill_task is not None:
+        if task is not None or report_task is not None or chat_task is not None or was_chat_task is not None or was_backfill_task is not None or telegram_updates_task is not None:
             stop_event.set()
         if task is not None:
             await task
@@ -66,6 +68,8 @@ async def lifespan(_app: FastAPI):
             await was_chat_task
         if was_backfill_task is not None:
             await was_backfill_task
+        if telegram_updates_task is not None:
+            await telegram_updates_task
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
