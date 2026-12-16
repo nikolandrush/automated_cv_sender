@@ -381,6 +381,89 @@ class AgentOrchestrator:
                 self.db.commit()
             raise
 
+    def _workatastartup_backfill_due(self) -> bool:
+        interval = settings.workatastartup_backfill_interval_minutes
+        if interval <= 0:
+            return False
+        last = self.db.scalar(
+            select(func.max(AgentRun.started_at)).where(
+                AgentRun.run_type == "workatastartup_backfill",
+                AgentRun.status == "completed",
+            )
+        )
+        if last is None:
+            return True
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        return now - last >= timedelta(minutes=interval)
+
+    async def run_workatastartup_backfill(self) -> dict[str, int | str]:
+        """Discover AI engineering jobs at already-funded startups on Work at a Startup.
+
+        Uses the dedicated authenticated Playwright profile; the normal
+        evidence, scoring, location and confidence gates still decide what
+        happens to every posting. There is no submission adapter for this
+        platform, so every match stays a draft for manual application.
+        """
+        from app.sources.workatastartup_browser import (
+            WorkAtStartupBrowserAdapter,
+            WorkAtStartupBrowserConfig,
+            workatastartup_browser_lock,
+        )
+
+        run = AgentRun(run_type="workatastartup_backfill", status="running")
+        self.db.add(run)
+        self.db.commit()
+        summary: dict[str, int | str] = {}
+        try:
+            config = WorkAtStartupBrowserConfig(
+                base_url=settings.workatastartup_browser_base_url,
+                profile_dir=settings.workatastartup_browser_profile_dir,
+                headless=settings.workatastartup_browser_headless,
+                timeout_seconds=settings.workatastartup_browser_timeout_seconds,
+                role=settings.workatastartup_role,
+                role_type=settings.workatastartup_role_type,
+                us_visa_not_required=settings.workatastartup_us_visa_not_required,
+                company_stages=tuple(
+                    stage.strip() for stage in settings.workatastartup_company_stages.split(",") if stage.strip()
+                ),
+            )
+            async with workatastartup_browser_lock():
+                async with WorkAtStartupBrowserAdapter(config) as adapter:
+                    result = await adapter.collect_postings()
+            summary["companies_seen"] = result.companies_seen
+            summary["jobs_matched"] = result.jobs_matched
+            summary["pages_scanned"] = result.pages_scanned
+            ingested = 0
+            prepared = 0
+            conflicts = 0
+            for parsed in result.postings:
+                try:
+                    vacancy, posting, _match_type, _warning = ingest_posting(parsed, self.db)
+                except PostingIdentityConflict:
+                    conflicts += 1
+                    continue
+                ingested += 1
+                outcome = self._prepare_application(posting, vacancy)
+                if outcome == "prepared":
+                    prepared += 1
+            summary["postings_ingested"] = ingested
+            summary["applications_prepared"] = prepared
+            summary["identity_conflicts"] = conflicts
+            run.status = "completed"
+            run.summary = summary
+            run.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            self.db.commit()
+            return summary
+        except Exception as exc:
+            self.db.rollback()
+            failed = self.db.get(AgentRun, run.id)
+            if failed is not None:
+                failed.status = "failed"
+                failed.error = str(exc)
+                failed.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                self.db.commit()
+            raise
+
     def run_once(self) -> dict[str, int | str]:
         """Run one cycle under a lock held on a dedicated database connection.
 

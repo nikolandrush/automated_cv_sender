@@ -20,6 +20,14 @@ services:
       DJINNI_CHAT_MONITOR_ENABLED: ${DJINNI_CHAT_MONITOR_ENABLED:-true}
       DJINNI_CHAT_POLL_SECONDS: ${DJINNI_CHAT_POLL_SECONDS:-60}
       DJINNI_CHAT_FULL_SYNC_MINUTES: ${DJINNI_CHAT_FULL_SYNC_MINUTES:-15}
+      WORKATASTARTUP_BROWSER_ENABLED: "true"
+      WORKATASTARTUP_BROWSER_PROFILE_DIR: /app/.runtime/workatastartup-playwright-profile
+      WORKATASTARTUP_BROWSER_HEADLESS: "true"
+      WORKATASTARTUP_BROWSER_TIMEOUT_SECONDS: "30"
+      WORKATASTARTUP_BACKFILL_ENABLED: ${WORKATASTARTUP_BACKFILL_ENABLED:-true}
+      WORKATASTARTUP_BACKFILL_INTERVAL_MINUTES: ${WORKATASTARTUP_BACKFILL_INTERVAL_MINUTES:-180}
+      WORKATASTARTUP_CHAT_MONITOR_ENABLED: ${WORKATASTARTUP_CHAT_MONITOR_ENABLED:-true}
+      WORKATASTARTUP_CHAT_POLL_SECONDS: ${WORKATASTARTUP_CHAT_POLL_SECONDS:-120}
       LOCAL_LLM_ENABLED: "true"
       LOCAL_LLM_BASE_URL: http://172.31.250.2:11434
       LOCAL_LLM_ALLOW_PRIVATE_NETWORK: "true"
@@ -52,6 +60,7 @@ services:
     volumes:
       - ./.runtime/google-calendar:/app/.runtime/google-calendar
       - ./.runtime/djinni-playwright-profile:/app/.runtime/djinni-playwright-profile
+      - ./.runtime/workatastartup-playwright-profile:/app/.runtime/workatastartup-playwright-profile
       - ./output/pdf:/app/output/pdf:ro
     depends_on:
       postgres:

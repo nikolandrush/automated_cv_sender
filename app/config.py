@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # wants applications below 0.6 confidence to stay manual even when the
     # keyword score is high.
     autonomous_auto_submit_min_confidence: float = 0.60
+    candidate_min_salary_usd: int = 4000
     telegram_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
@@ -61,6 +62,21 @@ class Settings(BaseSettings):
     djinni_search_backfill_interval_minutes: int = 180
     djinni_search_backfill_max_pages: int = 3
     djinni_search_backfill_max_new_per_run: int = 40
+    workatastartup_browser_enabled: bool = False
+    workatastartup_browser_base_url: str = "https://www.workatastartup.com"
+    workatastartup_browser_profile_dir: str = ".runtime/workatastartup-playwright-profile"
+    workatastartup_browser_headless: bool = False
+    workatastartup_browser_timeout_seconds: float = 30.0
+    workatastartup_role: str = "eng"
+    workatastartup_role_type: str = "ai"
+    workatastartup_us_visa_not_required: bool = True
+    # Stages the site itself reports once a company has raised outside money;
+    # a company with no stage label has disclosed no funding at all.
+    workatastartup_company_stages: str = "seed,series_a,growth,scale"
+    workatastartup_backfill_enabled: bool = False
+    workatastartup_backfill_interval_minutes: int = 180
+    workatastartup_chat_monitor_enabled: bool = False
+    workatastartup_chat_poll_seconds: int = 120
     google_calendar_enabled: bool = False
     google_calendar_client_secrets_path: str = ".runtime/google-calendar/client-secrets.json"
     google_calendar_token_path: str = ".runtime/google-calendar/token.json"

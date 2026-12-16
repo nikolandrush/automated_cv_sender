@@ -306,3 +306,40 @@ class DjinniChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     notified_at: Mapped[datetime | None] = mapped_column(DateTime)
 
+
+class WorkAtStartupChatMonitorState(Base):
+    __tablename__ = "workatastartup_chat_monitor_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    initialized_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_full_sync_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WorkAtStartupChatThread(Base):
+    __tablename__ = "workatastartup_chat_threads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    url: Mapped[str | None] = mapped_column(String(1000))
+    company: Mapped[str | None] = mapped_column(String(255))
+    last_preview: Mapped[str | None] = mapped_column(Text)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_incoming_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WorkAtStartupChatMessage(Base):
+    __tablename__ = "workatastartup_chat_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    external_id: Mapped[str] = mapped_column(String(300), nullable=False, unique=True)
+    direction: Mapped[str] = mapped_column(String(20), nullable=False)
+    sender: Mapped[str | None] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sent_at_raw: Mapped[str | None] = mapped_column(String(100))
+    alert_required: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    baseline: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime)
+

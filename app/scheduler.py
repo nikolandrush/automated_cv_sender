@@ -8,6 +8,7 @@ from app.djinni_chat import poll_djinni_chat
 from app.djinni_submission import submit_ready_applications
 from app.db import SessionLocal
 from app.reports import send_hourly_report
+from app.workatastartup_chat import poll_workatastartup_chat
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,51 @@ async def djinni_chat_loop(stop_event: asyncio.Event) -> None:
                 logger.info("Djinni chat poll: %s", result)
         except Exception:
             logger.exception("Djinni chat poll failed")
+        finally:
+            db.close()
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break
+
+
+async def workatastartup_chat_loop(stop_event: asyncio.Event) -> None:
+    """Poll Work at a Startup conversations and alert Telegram about new messages."""
+    if not (settings.workatastartup_browser_enabled and settings.workatastartup_chat_monitor_enabled):
+        return
+    interval = max(15, settings.workatastartup_chat_poll_seconds)
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            result = await poll_workatastartup_chat(db)
+            if result.get("alerts_sent") or result.get("messages_new"):
+                logger.info("Work at a Startup chat poll: %s", result)
+        except Exception:
+            logger.exception("Work at a Startup chat poll failed")
+        finally:
+            db.close()
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            continue
+        except asyncio.CancelledError:
+            break
+
+
+async def workatastartup_backfill_loop(stop_event: asyncio.Event) -> None:
+    """Periodically scan Work at a Startup for new AI engineering jobs at funded startups."""
+    if not (settings.workatastartup_browser_enabled and settings.workatastartup_backfill_enabled):
+        return
+    interval = max(1, settings.workatastartup_backfill_interval_minutes) * 60
+    while not stop_event.is_set():
+        db = SessionLocal()
+        try:
+            result = await AgentOrchestrator(db).run_workatastartup_backfill()
+            logger.info("Work at a Startup backfill: %s", result)
+        except Exception:
+            logger.exception("Work at a Startup backfill failed")
         finally:
             db.close()
         try:
