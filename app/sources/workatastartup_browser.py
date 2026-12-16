@@ -183,7 +183,15 @@ def build_postings_from_api_payloads(
             if job_id not in matched_job_ids or job_id in seen_ids:
                 continue
             seen_ids.add(job_id)
-            description_parts = [header, one_liner, job.get("description") or ""]
+            # Every job here was returned by an eng_type:ai Algolia search, but
+            # WaS job titles are often generic startup titles ("Founding
+            # Engineer", "Member of Technical Staff") that never literally
+            # name the role, which would otherwise make the generic
+            # title/description role-profile match (shared with the other
+            # sources) find no direction match at all and reject a genuinely
+            # on-profile AI role. State the confirmed fact explicitly instead.
+            job_header = f"{header} | Role focus: AI Engineer"
+            description_parts = [job_header, one_liner, job.get("description") or ""]
             result.postings.append(
                 ParsedPosting(
                     platform=platform,
