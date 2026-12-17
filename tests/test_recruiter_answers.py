@@ -37,6 +37,12 @@ def test_country_city_question_uses_known_city() -> None:
     assert "Харков" in answer.text
 
 
+def test_place_of_permanent_residence_question_uses_known_city() -> None:
+    answer = resolve_answer("What's your place of permanent residence?")
+    assert answer is not None
+    assert "Харков" in answer.text
+
+
 def test_rag_specific_years_question_does_not_inherit_overall_ten_years() -> None:
     answer = resolve_answer("How many years of experience do you have with RAG?")
     assert answer is not None

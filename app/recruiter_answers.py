@@ -135,7 +135,9 @@ _RULES: list[tuple[str, str, str]] = [
     ),
     # Location / work format preference and country/city of work.
     (
-        r"де ви наразі проживаєте|формат роботи.*(зручн|прийнятн)|which country.?city|country.*city.*work from|де ви зараз",
+        r"де ви наразі проживаєте|формат роботи.*(зручн|прийнятн)|which country.?city|country.*city.*work from|де ви зараз|"
+        r"place of (permanent )?residence|country of residence|where do you (currently )?(live|reside)|current(ly)? (location|residence)|"
+        r"де ви мешкаєте|місце (постійного )?проживання",
         "Проживаю у Харкові, Україна. Відкритий до remote та hybrid форматів.",
         "DOU/master CV: Kharkiv, Ukraine; search profiles: remote/hybrid",
     ),
