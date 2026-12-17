@@ -752,11 +752,11 @@ async def submit_djinni_application_now(application_id: int, db: Session = Depen
     if application.status not in {"draft", "ready_for_submission", "needs_attention", "withdrawn"}:
         raise HTTPException(422, "Only draft, ready_for_submission, needs_attention or withdrawn applications can be (re)submitted")
     try:
-        outcome = await submit_single_application(db, application)
+        outcome, detail = await submit_single_application(db, application)
     except DjinniBrowserError as exc:
         raise HTTPException(503, str(exc)) from exc
     db.refresh(application)
-    return {"id": application.id, "status": application.status, "outcome": outcome}
+    return {"id": application.id, "status": application.status, "outcome": outcome, "detail": detail}
 
 
 @app.get("/api/applications/{application_id}/status-history", response_model=list[ApplicationStatusHistoryRead])

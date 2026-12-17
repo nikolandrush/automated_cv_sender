@@ -348,7 +348,7 @@ document.addEventListener('click', async (event) => {
     try {
       const result = await api(`/api/applications/${submitDjinni.dataset.submitDjinniApplication}/submit/djinni`, { method: 'POST' });
       await loadDashboardSafe();
-      alert(`Результат: ${result.outcome} (статус заявки: ${result.status})`);
+      alert(`Результат: ${result.outcome} (статус заявки: ${result.status})\n\n${result.detail || 'Без дополнительных деталей.'}`);
     } catch (error) { submitDjinni.disabled = false; submitDjinni.textContent = 'Отправить автоматически (Djinni)'; alert(error.message); }
     return;
   }

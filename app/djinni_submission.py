@@ -236,14 +236,18 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
         return {"status": "submitted", "reference": page.url, "resume_profile_id": profile.id}
 
 
-async def _submit_and_record(db: Session, application: Application) -> str:
+async def _submit_and_record(db: Session, application: Application) -> tuple[str, str]:
     """Attempt one Djinni submission and persist the resulting status.
 
     Shared by the automatic scheduled pass and the manual "submit now"
     endpoint, so a reviewer clicking the button goes through the exact same
     recording logic (status transitions, recruiter-question notifications) as
-    the background loop. Returns the outcome: "submitted", "needs_attention",
-    "stopped" (automation itself was blocked, e.g. CAPTCHA) or "error".
+    the background loop. Returns (outcome, detail): outcome is one of
+    "submitted", "needs_attention", "stopped" (automation itself was
+    blocked, e.g. CAPTCHA) or "error"; detail is the human-readable reason,
+    the same text that gets written to ApplicationStatusHistory.note, so a
+    caller never has to go look at the status history separately to learn
+    why a submission didn't go through.
     """
     try:
         outcome = await submit_one(db, application)
@@ -252,21 +256,18 @@ async def _submit_and_record(db: Session, application: Application) -> str:
         application.submission_reference = str(outcome["reference"])
         application.submission_confirmed_at = datetime.utcnow()
         application.submitted_at = application.submission_confirmed_at
-        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=f"Djinni submission confirmed: {outcome['reference']}"))
+        detail = f"Djinni submission confirmed: {outcome['reference']}"
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=detail))
         db.commit()
-        return "submitted"
+        return "submitted", detail
     except DjinniRecruiterQuestions as exc:
         db.rollback()
         append_unresolved_questions_to_bank(exc.questions, source=f"djinni application #{application.id} ({application.vacancy.role_title})")
         previous = application.status
         questions = "; ".join(exc.questions)
         application.status = "needs_attention"
-        db.add(ApplicationStatusHistory(
-            application_id=application.id,
-            from_status=previous,
-            to_status="needs_attention",
-            note=f"Djinni recruiter questions require user answers: {questions}. No submission was attempted.",
-        ))
+        detail = f"Djinni recruiter questions require user answers: {questions}. No submission was attempted."
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=detail))
         dedupe_key = f"djinni_recruiter_questions:{application.id}"
         if db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key)) is None:
             db.add(Notification(
@@ -277,24 +278,27 @@ async def _submit_and_record(db: Session, application: Application) -> str:
                 application_id=application.id,
             ))
         db.commit()
-        return "needs_attention"
+        return "needs_attention", detail
     except (DjinniNotEligible, DjinniAlreadyApplied, DjinniVacancyInactive) as exc:
         db.rollback()
         previous = application.status
         application.status = "needs_attention"
-        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=f"Djinni submission requires attention: {exc}"))
+        detail = f"Djinni submission requires attention: {exc}"
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=detail))
         db.commit()
-        return "needs_attention"
+        return "needs_attention", detail
     except (DjinniAutomationBlocked, DjinniAuthenticationRequired) as exc:
         db.rollback()
-        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Djinni submission stopped: {exc}"))
+        detail = f"Djinni submission stopped: {exc}"
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=detail))
         db.commit()
-        return "stopped"
+        return "stopped", detail
     except DjinniBrowserError as exc:
         db.rollback()
-        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Djinni submission failed: {exc}"))
+        detail = f"Djinni submission failed: {exc}"
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=detail))
         db.commit()
-        return "error"
+        return "error", detail
 
 
 async def _submit_ready_locked(db: Session) -> dict[str, int]:
@@ -316,7 +320,7 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
             result["blocked"] += 1
             continue
         result["attempted"] += 1
-        outcome = await _submit_and_record(db, application)
+        outcome, _detail = await _submit_and_record(db, application)
         if outcome == "submitted":
             result["submitted"] += 1
         elif outcome == "stopped":
@@ -327,7 +331,7 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
     return result
 
 
-async def submit_single_application(db: Session, application: Application) -> str:
+async def submit_single_application(db: Session, application: Application) -> tuple[str, str]:
     """Submit one specific, already-reviewed Djinni application right now.
 
     Unlike the scheduled pass, this bypasses the auto-submit confidence
