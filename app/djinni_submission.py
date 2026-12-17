@@ -236,6 +236,67 @@ async def submit_one(db: Session, application: Application) -> dict[str, Any]:
         return {"status": "submitted", "reference": page.url, "resume_profile_id": profile.id}
 
 
+async def _submit_and_record(db: Session, application: Application) -> str:
+    """Attempt one Djinni submission and persist the resulting status.
+
+    Shared by the automatic scheduled pass and the manual "submit now"
+    endpoint, so a reviewer clicking the button goes through the exact same
+    recording logic (status transitions, recruiter-question notifications) as
+    the background loop. Returns the outcome: "submitted", "needs_attention",
+    "stopped" (automation itself was blocked, e.g. CAPTCHA) or "error".
+    """
+    try:
+        outcome = await submit_one(db, application)
+        previous = application.status
+        application.status = "submitted"
+        application.submission_reference = str(outcome["reference"])
+        application.submission_confirmed_at = datetime.utcnow()
+        application.submitted_at = application.submission_confirmed_at
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=f"Djinni submission confirmed: {outcome['reference']}"))
+        db.commit()
+        return "submitted"
+    except DjinniRecruiterQuestions as exc:
+        db.rollback()
+        append_unresolved_questions_to_bank(exc.questions, source=f"djinni application #{application.id} ({application.vacancy.role_title})")
+        previous = application.status
+        questions = "; ".join(exc.questions)
+        application.status = "needs_attention"
+        db.add(ApplicationStatusHistory(
+            application_id=application.id,
+            from_status=previous,
+            to_status="needs_attention",
+            note=f"Djinni recruiter questions require user answers: {questions}. No submission was attempted.",
+        ))
+        dedupe_key = f"djinni_recruiter_questions:{application.id}"
+        if db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key)) is None:
+            db.add(Notification(
+                kind="djinni_recruiter_questions",
+                dedupe_key=dedupe_key,
+                title=f"Djinni answers required: {application.vacancy.role_title}",
+                body=f"Application #{application.id} needs user answers before it can be submitted. Questions: {questions}. Open {application.submission_url} and answer them manually.",
+                application_id=application.id,
+            ))
+        db.commit()
+        return "needs_attention"
+    except (DjinniNotEligible, DjinniAlreadyApplied, DjinniVacancyInactive) as exc:
+        db.rollback()
+        previous = application.status
+        application.status = "needs_attention"
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=f"Djinni submission requires attention: {exc}"))
+        db.commit()
+        return "needs_attention"
+    except (DjinniAutomationBlocked, DjinniAuthenticationRequired) as exc:
+        db.rollback()
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Djinni submission stopped: {exc}"))
+        db.commit()
+        return "stopped"
+    except DjinniBrowserError as exc:
+        db.rollback()
+        db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Djinni submission failed: {exc}"))
+        db.commit()
+        return "error"
+
+
 async def _submit_ready_locked(db: Session) -> dict[str, int]:
     if not settings.autonomous_auto_submit or not settings.djinni_browser_enabled:
         return {"attempted": 0, "submitted": 0, "blocked": 0}
@@ -255,64 +316,41 @@ async def _submit_ready_locked(db: Session) -> dict[str, int]:
             result["blocked"] += 1
             continue
         result["attempted"] += 1
-        try:
-            outcome = await submit_one(db, application)
-            previous = application.status
-            application.status = "submitted"
-            application.submission_reference = str(outcome["reference"])
-            application.submission_confirmed_at = datetime.utcnow()
-            application.submitted_at = application.submission_confirmed_at
-            db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="submitted", note=f"Djinni automatic submission confirmed: {outcome['reference']}"))
-            db.commit()
+        outcome = await _submit_and_record(db, application)
+        if outcome == "submitted":
             result["submitted"] += 1
-        except DjinniRecruiterQuestions as exc:
-            db.rollback()
-            append_unresolved_questions_to_bank(exc.questions, source=f"djinni application #{application.id} ({application.vacancy.role_title})")
-            previous = application.status
-            questions = "; ".join(exc.questions)
-            application.status = "needs_attention"
-            db.add(ApplicationStatusHistory(
-                application_id=application.id,
-                from_status=previous,
-                to_status="needs_attention",
-                note=f"Djinni recruiter questions require user answers: {questions}. No submission was attempted.",
-            ))
-            dedupe_key = f"djinni_recruiter_questions:{application.id}"
-            if db.scalar(select(Notification).where(Notification.dedupe_key == dedupe_key)) is None:
-                db.add(Notification(
-                    kind="djinni_recruiter_questions",
-                    dedupe_key=dedupe_key,
-                    title=f"Djinni answers required: {application.vacancy.role_title}",
-                    body=f"Application #{application.id} needs user answers before it can be submitted. Questions: {questions}. Open {application.submission_url} and answer them manually.",
-                    application_id=application.id,
-                ))
-            db.commit()
+        elif outcome == "stopped":
             result["blocked"] += 1
-            continue
-        except (DjinniNotEligible, DjinniAlreadyApplied, DjinniVacancyInactive) as exc:
-            db.rollback()
-            previous = application.status
-            application.status = "needs_attention"
-            db.add(ApplicationStatusHistory(application_id=application.id, from_status=previous, to_status="needs_attention", note=f"Djinni automatic submission requires attention: {exc}"))
-            db.commit()
-            result["blocked"] += 1
-            continue
-        except (DjinniAutomationBlocked, DjinniAuthenticationRequired) as exc:
-            db.rollback()
-            result["blocked"] += 1
-            db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Automatic Djinni submission stopped: {exc}"))
-            db.commit()
             break
-        except DjinniBrowserError as exc:
-            # A single application-specific DOM/network problem must not block
-            # other prepared applications. Keep this one ready for a later
-            # retry and continue with the rest.
-            db.rollback()
+        else:
             result["blocked"] += 1
-            db.add(ApplicationStatusHistory(application_id=application.id, from_status=application.status, to_status=application.status, note=f"Automatic Djinni submission skipped: {exc}"))
-            db.commit()
-            continue
     return result
+
+
+async def submit_single_application(db: Session, application: Application) -> str:
+    """Submit one specific, already-reviewed Djinni application right now.
+
+    Unlike the scheduled pass, this bypasses the auto-submit confidence
+    gate: a reviewer who clicked the button has already decided this one is
+    worth sending, regardless of its match confidence. It still requires
+    settings.djinni_browser_enabled (the authenticated browser session must
+    be configured) and takes the same cross-process lock as the scheduler so
+    the two never attempt the same submission twice.
+    """
+    if not settings.djinni_browser_enabled:
+        raise DjinniBrowserError("Djinni browser automation is not enabled")
+    lock_conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        locked = bool(lock_conn.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": SUBMISSION_LOCK_KEY}))
+        if not locked:
+            raise DjinniBrowserError("Another Djinni submission is in progress; try again shortly")
+        try:
+            async with djinni_browser_lock():
+                return await _submit_and_record(db, application)
+        finally:
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": SUBMISSION_LOCK_KEY})
+    finally:
+        lock_conn.close()
 
 
 async def submit_ready_applications(db: Session) -> dict[str, int]:

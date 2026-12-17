@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import settings
 from app.calendar_planner import CalendarEvent, InterviewSlot, PlannerSettings, evaluate_slot
 from app.google_calendar import GoogleCalendarAuthorizationError, GoogleCalendarConfigurationError, GoogleCalendarProvider, oauth_state, validate_oauth_state
-from app.djinni_submission import submit_ready_applications
+from app.djinni_submission import submit_ready_applications, submit_single_application
+from app.sources.djinni_browser import DjinniBrowserError
 from app.benchmark import load_embedding_benchmark
 from app.db import SessionLocal, get_db
 from app.models import (AgentRun, Application, ApplicationStatusHistory, CandidateFact, Company, JobSource, Notification,
@@ -739,6 +740,23 @@ async def confirm_submission(application_id: int, submission_reference: str, db:
     db.commit()
     db.refresh(application)
     return application
+
+
+@app.post("/api/applications/{application_id}/submit/djinni")
+async def submit_djinni_application_now(application_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+    application = db.get(Application, application_id)
+    if application is None:
+        raise HTTPException(404, "Application not found")
+    if application.submission_platform != "djinni":
+        raise HTTPException(422, "Only Djinni applications can be submitted through this endpoint")
+    if application.status not in {"draft", "ready_for_submission", "needs_attention", "withdrawn"}:
+        raise HTTPException(422, "Only draft, ready_for_submission, needs_attention or withdrawn applications can be (re)submitted")
+    try:
+        outcome = await submit_single_application(db, application)
+    except DjinniBrowserError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    db.refresh(application)
+    return {"id": application.id, "status": application.status, "outcome": outcome}
 
 
 @app.get("/api/applications/{application_id}/status-history", response_model=list[ApplicationStatusHistoryRead])
