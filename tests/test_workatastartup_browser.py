@@ -21,8 +21,8 @@ COMPANY_FIXTURE = {
             "title": "Founding AI Engineer",
             "description": "Build agents.",
             "show_path": "https://www.workatastartup.com/jobs/111",
-            "pretty_location_or_remote": "San Francisco, CA, US",
-            "remote": "no",
+            "pretty_location_or_remote": "Remote",
+            "remote": "only",
             "pretty_updated_at": "12/10/2026",
         },
         {
@@ -45,6 +45,7 @@ NO_STAGE_COMPANY_FIXTURE = {
             "title": "Founding Engineer",
             "description": "Stealth role.",
             "show_path": "https://www.workatastartup.com/jobs/333",
+            "remote": "only",
         },
     ],
 }
@@ -62,7 +63,7 @@ def test_build_postings_keeps_only_matched_job_ids() -> None:
     assert posting.role_title == "Founding AI Engineer"
     assert posting.posting_url == "https://www.workatastartup.com/jobs/111"
     assert posting.external_job_id == "111"
-    assert posting.location == "San Francisco, CA, US"
+    assert posting.location == "Remote"
     assert posting.posted_at is not None and posting.posted_at.year == 2026
     assert "Stage: Seed" in posting.description
     assert "YC batch: W24" in posting.description
@@ -75,6 +76,31 @@ def test_build_postings_notes_undisclosed_funding_stage() -> None:
     )
     assert result.jobs_matched == 1
     assert "Stage: Funding stage not disclosed" in result.postings[0].description
+
+
+def test_build_postings_drops_jobs_that_are_not_fully_remote() -> None:
+    """The candidate is Ukraine-based and only works fully remote: a hybrid or
+    onsite listing (or one with geo-restricted remote) is useless to them even
+    when the site's own search returned it, so it must never become a posting."""
+    hybrid_company = {
+        "id": 3,
+        "name": "Hybrid Co",
+        "jobs": [
+            {
+                "id": 444,
+                "title": "Engineer",
+                "description": "Office required some days.",
+                "show_path": "https://www.workatastartup.com/jobs/444",
+                "remote": "yes",
+            }
+        ],
+    }
+    result = build_postings_from_api_payloads(
+        matched_job_ids={"444"},
+        companies_by_id={3: hybrid_company},
+    )
+    assert result.jobs_matched == 0
+    assert result.postings == []
 
 
 def test_job_location_is_truncated_to_column_width() -> None:

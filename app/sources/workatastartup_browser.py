@@ -199,6 +199,12 @@ def build_postings_from_api_payloads(
             job_id = str(job.get("id"))
             if job_id not in matched_job_ids or job_id in seen_ids:
                 continue
+            # The site's own listing search mixes onsite/hybrid roles in with
+            # fully remote ones regardless of URL filters; the candidate only
+            # works remote, so anything short of "only" (fully remote) is
+            # dropped here rather than left for scoring to catch later.
+            if (job.get("remote") or "").casefold() != "only":
+                continue
             seen_ids.add(job_id)
             description_parts = [header, one_liner, job.get("description") or ""]
             result.postings.append(
