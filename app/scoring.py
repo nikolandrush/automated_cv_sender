@@ -20,21 +20,31 @@ class VacancyScore:
         return self.__dict__.copy()
 
 
-def _vacancy_matches_role(title: str, text: str, names: list[str]) -> bool:
-    for name in names:
+def _vacancy_matches_role(title: str, text: str, canonical_title: str, aliases: list[str]) -> bool:
+    # The canonical role name is specific enough ("Data Engineer", "Agentic AI
+    # Engineer") that finding it anywhere in the title or the description is a
+    # real direction match, even when the title itself doesn't say it.
+    canonical = normalize_text(canonical_title)
+    if canonical and contains_term(text, canonical):
+        return True
+    for name in [canonical_title, *aliases]:
         candidate = normalize_text(name)
         if not candidate:
             continue
-        # The canonical role name (or an alias) appearing anywhere in the
-        # title or the description counts as a direction match. A vacancy
-        # whose title doesn't literally contain the role name can still be
-        # the right direction once its description names it explicitly.
-        if contains_term(text, candidate):
-            return True
         # Allow a shorter vacancy title to match a longer canonical role name
         # ("AI Engineer" vs "Applied AI Engineer"), but never let a one-word
         # title match every role that merely contains that word.
         if len(title.split()) >= 2 and contains_term(candidate, title):
+            return True
+    # Aliases exist to catch title spelling variants ("ML Engineer", "AI/ML
+    # Engineer"), not to keyword-spot the whole description: generic
+    # marketing phrases used as aliases ("AI-Powered", "AI Agents", "Agentic
+    # AI") otherwise matched almost any vacancy that casually mentions AI,
+    # turning unrelated roles (QA, SEO, marketing, business analyst...) into
+    # "AI Engineer" matches. Only the title is scanned for an alias.
+    for alias in aliases:
+        candidate = normalize_text(alias)
+        if candidate and contains_term(title, candidate):
             return True
     return False
 
@@ -52,8 +62,7 @@ def score_vacancy(vacancy: Vacancy, role_profiles: list[RoleProfile], resume_pro
     title_and_description = normalize_text(f"{vacancy.role_title} {description}")
     matched_profiles: list[str] = []
     for role in role_profiles:
-        names = [role.canonical_title, *(role.aliases or [])]
-        if _vacancy_matches_role(title, title_and_description, names):
+        if _vacancy_matches_role(title, title_and_description, role.canonical_title, role.aliases or []):
             matched_profiles.append(role.canonical_title)
     direction_score = 25 if matched_profiles else 0
     skill_score = round(55 * len(matched) / max(1, len(all_terms))) if all_terms else 0

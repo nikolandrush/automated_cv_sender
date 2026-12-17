@@ -49,6 +49,23 @@ def test_scoring_matches_direction_from_description_when_title_does_not_mention_
     assert result.eligible
 
 
+def test_generic_alias_mentioned_in_description_does_not_create_a_direction_match() -> None:
+    """A generic alias such as "AI-Powered" or "AI Agents" is meant to catch a
+
+    title spelling variant, not to keyword-spot an unrelated job's buzzwords.
+    An SEO/marketing role that merely mentions working with "AI-powered"
+    tools in its description must not be treated as an AI Engineer match.
+    """
+    vacancy = SimpleNamespace(
+        role_title="Senior SEO Specialist",
+        description="You will use AI-powered tools and AI agents to speed up our SEO workflows.",
+    )
+    roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI-Powered", "AI Agent", "AI Agents"], enabled=True)]
+    result = score_vacancy(vacancy, roles, [], [])
+    assert result.matched_profiles == []
+    assert not result.eligible
+
+
 def test_preferred_clause_is_not_a_hard_requirement() -> None:
     vacancy = SimpleNamespace(
         role_title="Machine Learning Engineer",

@@ -269,7 +269,7 @@ class AgentOrchestrator:
             review_reason = f"confidence {match_confidence:.3f} не выше порога автоотправки {confidence_threshold:.2f}"
         else:
             review_reason = ""
-        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; auto_submit_min_confidence={confidence_threshold:.2f}; submission requires authenticated {platform} flow.")
+        application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, resume_version_id=version.id, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; auto_submit_min_confidence={confidence_threshold:.2f}; submission requires authenticated {platform} flow.")
         self.db.add(application)
         self.db.commit()
         grey_zone_sent = False

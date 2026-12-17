@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.calendar_planner import CalendarEvent, InterviewSlot, PlannerSettings, evaluate_slot
@@ -766,14 +766,17 @@ async def merge_vacancies(target_id: int, source_id: int, db: Session = Depends(
     return target
 
 
+_APPLICATION_RESUME_OPTIONS = (selectinload(Application.resume_version).selectinload(ResumeVersion.resume_profile),)
+
+
 @app.get("/api/vacancies/{vacancy_id}/applications", response_model=list[ApplicationRead])
 async def list_applications(vacancy_id: int, db: Session = Depends(get_db)) -> list[Application]:
     if db.get(Vacancy, vacancy_id) is None:
         raise HTTPException(404, "Vacancy not found")
-    return list(db.scalars(select(Application).where(Application.vacancy_id == vacancy_id).order_by(Application.created_at)))
+    return list(db.scalars(select(Application).where(Application.vacancy_id == vacancy_id).order_by(Application.created_at).options(*_APPLICATION_RESUME_OPTIONS)))
 
 
 @app.get("/api/applications", response_model=list[ApplicationRead])
 async def list_all_applications(db: Session = Depends(get_db)) -> list[Application]:
-    return list(db.scalars(select(Application).order_by(Application.created_at.desc())))
+    return list(db.scalars(select(Application).order_by(Application.created_at.desc()).options(*_APPLICATION_RESUME_OPTIONS)))
 

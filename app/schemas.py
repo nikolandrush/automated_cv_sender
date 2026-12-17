@@ -63,11 +63,15 @@ class ApplicationCreate(BaseModel):
     submission_confirmed_at: datetime | None = None
     cover_letter: str | None = None
     notes: str | None = None
+    resume_version_id: int | None = None
     allow_duplicate: bool = False
 
 
 class ApplicationRead(ApplicationCreate):
     id: int
+    resume_profile_id: int | None = None
+    resume_profile_name: str | None = None
+    resume_version_number: int | None = None
     model_config = ConfigDict(from_attributes=True)
 
 

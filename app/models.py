@@ -90,10 +90,24 @@ class Application(Base):
     submission_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime)
     cover_letter: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
+    resume_version_id: Mapped[int | None] = mapped_column(ForeignKey("resume_versions.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
     vacancy: Mapped[Vacancy] = relationship(back_populates="applications")
     posting: Mapped[VacancyPosting | None] = relationship(back_populates="applications")
+    resume_version: Mapped["ResumeVersion | None"] = relationship()
+
+    @property
+    def resume_profile_id(self) -> int | None:
+        return self.resume_version.resume_profile_id if self.resume_version else None
+
+    @property
+    def resume_profile_name(self) -> str | None:
+        return self.resume_version.resume_profile.name if self.resume_version else None
+
+    @property
+    def resume_version_number(self) -> int | None:
+        return self.resume_version.version_number if self.resume_version else None
     status_history: Mapped[list["ApplicationStatusHistory"]] = relationship(back_populates="application", cascade="all, delete-orphan")
 
 
