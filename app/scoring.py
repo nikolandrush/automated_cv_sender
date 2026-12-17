@@ -1,8 +1,24 @@
 from dataclasses import dataclass
 
 from app.models import CandidateFact, ResumeProfile, RoleProfile, SearchProfile, Vacancy
-from app.normalization import contains_term, normalize_text
+from app.normalization import contains_term, normalize_text, role_terms
 from app.requirements import extract_required_terms, extract_terms
+
+# A short, unambiguous AI/ML acronym next to a generic engineering noun in
+# the TITLE ("Software Engineer - AI", "Founding Engineer (AI + Backend)") is
+# a deliberate, specific signal — unlike scanning the whole description for
+# the bare word "AI" (the 2026-12 bug), a title is short enough that this
+# combination is never a coincidental mention. Each acronym maps only to the
+# role profile(s) it actually identifies, not to every AI-adjacent profile.
+_GENERIC_ENGINEERING_NOUNS = {"engineer", "developer", "programmer"}
+_TITLE_SIGNAL_TO_ROLES = {
+    "ai": {"Applied AI Engineer", "AI/ML Engineer"},
+    "ml": {"Machine Learning Engineer", "AI/ML Engineer"},
+    "llm": {"LLM Engineer"},
+    "rag": {"RAG Engineer"},
+    "genai": {"Generative AI Engineer"},
+    "nlp": {"Applied AI Engineer"},
+}
 
 
 @dataclass(frozen=True)
@@ -42,10 +58,25 @@ def _vacancy_matches_role(title: str, text: str, canonical_title: str, aliases: 
     # AI") otherwise matched almost any vacancy that casually mentions AI,
     # turning unrelated roles (QA, SEO, marketing, business analyst...) into
     # "AI Engineer" matches. Only the title is scanned for an alias.
+    title_words = set(normalize_text(title).split())
     for alias in aliases:
         candidate = normalize_text(alias)
         if candidate and contains_term(title, candidate):
             return True
+        # A natural rewording ("Software Engineer, Data Platform" for "Data
+        # Platform Engineer") splits or reorders the alias's words instead
+        # of repeating the exact phrase. Requiring every one of the alias's
+        # non-generic words to appear somewhere in the title (title only,
+        # never the description) catches that: a two-word anchor like "data
+        # platform" is specific enough that it won't turn up by coincidence,
+        # unlike a bare single buzzword.
+        alias_words = role_terms(alias)
+        if len(alias_words) >= 2 and alias_words <= title_words:
+            return True
+    if title_words & _GENERIC_ENGINEERING_NOUNS:
+        for signal, roles in _TITLE_SIGNAL_TO_ROLES.items():
+            if signal in title_words and canonical_title in roles:
+                return True
     return False
 
 

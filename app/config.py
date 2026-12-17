@@ -72,7 +72,10 @@ class Settings(BaseSettings):
     workatastartup_browser_headless: bool = False
     workatastartup_browser_timeout_seconds: float = 30.0
     workatastartup_role: str = "eng"
-    workatastartup_role_type: str = "ai"
+    # "ai" is the site's own narrow AI-vertical tag and misses roles our own
+    # scoring would otherwise recognize as relevant (e.g. "Software Engineer
+    # - AI"); "any" leaves that judgment to score_vacancy/_vacancy_matches_role.
+    workatastartup_role_type: str = "any"
     workatastartup_us_visa_not_required: bool = True
     # Stages the site itself reports once a company has raised outside money;
     # a company with no stage label has disclosed no funding at all.

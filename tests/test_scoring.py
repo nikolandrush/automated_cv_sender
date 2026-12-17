@@ -101,3 +101,36 @@ def test_plural_and_singular_technical_terms_are_equivalent() -> None:
     result = score_vacancy(vacancy, roles, resumes, [])
     assert "agents" not in result.missing_required_terms
     assert result.eligible
+
+
+def test_reworded_alias_matches_when_every_word_appears_in_the_title() -> None:
+    """A title can reorder or split an alias's words instead of repeating the
+    exact phrase ("Senior Software Engineer (Data Platform)" for the "Data
+    Platform Engineer" alias). All of the alias's non-generic words showing
+    up somewhere in the title is still a real, specific title match."""
+    vacancy = SimpleNamespace(role_title="Senior Software Engineer (Data Platform)", description="Build our data pipelines.")
+    roles = [SimpleNamespace(canonical_title="Data Engineer", aliases=["Data Platform Engineer"], enabled=True)]
+    result = score_vacancy(vacancy, roles, [], [])
+    assert result.matched_profiles == ["Data Engineer"]
+
+
+def test_ai_acronym_with_engineering_noun_in_title_matches_applied_ai_engineer() -> None:
+    """"Software Engineer - AI" and "Founding Engineer (AI + Backend)" never
+    repeat the alias phrase "AI Engineer", but the bare acronym next to a
+    generic engineering noun in the TITLE (never the description) is still a
+    deliberate, specific signal, unlike scanning a whole description for the
+    word "AI" on its own."""
+    vacancy = SimpleNamespace(role_title="Software Engineer - AI", description="Ship product features end to end.")
+    roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI Engineer"], enabled=True)]
+    result = score_vacancy(vacancy, roles, [], [])
+    assert result.matched_profiles == ["Applied AI Engineer"]
+
+
+def test_ai_acronym_without_engineering_noun_does_not_match() -> None:
+    """The acronym+noun shortcut requires both parts in the title; a title
+    that only mentions "AI" without a generic engineering noun must still
+    fall through to the ordinary (stricter) checks."""
+    vacancy = SimpleNamespace(role_title="AI Growth Lead", description="Own our AI go-to-market strategy.")
+    roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI Engineer"], enabled=True)]
+    result = score_vacancy(vacancy, roles, [], [])
+    assert result.matched_profiles == []
