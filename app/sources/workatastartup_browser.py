@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -171,6 +172,31 @@ def _job_work_format(job: dict[str, Any]) -> str | None:
     return None
 
 
+_REMOTE_COUNTRY_RESTRICTION_RE = re.compile(r"remote\s*\(([^)]*)\)", re.IGNORECASE)
+_UNRESTRICTED_REMOTE_WORDS = ("world", "global", "anywhere")
+
+
+def _is_unrestricted_remote(location: str | None) -> bool:
+    """``remote: "only"`` on the job means "no office", not "open to any
+    country": the site still lists the eligible countries in the location
+    text itself, e.g. "IN / Remote (IN)" for a role that is remote but based
+    in India. Only a bare "Remote" (or an explicitly worldwide one) has no
+    such restriction.
+    """
+    if not location:
+        return False
+    normalized = location.strip().casefold()
+    if normalized == "remote":
+        return True
+    match = _REMOTE_COUNTRY_RESTRICTION_RE.search(normalized)
+    if not match:
+        # Some other location text entirely (e.g. a city with no "Remote"
+        # mention) — not a confirmed unrestricted remote role.
+        return False
+    inside = match.group(1)
+    return any(word in inside for word in _UNRESTRICTED_REMOTE_WORDS)
+
+
 def build_postings_from_api_payloads(
     *,
     matched_job_ids: set[str],
@@ -204,6 +230,12 @@ def build_postings_from_api_payloads(
             # works remote, so anything short of "only" (fully remote) is
             # dropped here rather than left for scoring to catch later.
             if (job.get("remote") or "").casefold() != "only":
+                continue
+            # "only" just means no office; the listed location can still
+            # restrict remote work to specific countries ("IN / Remote
+            # (IN)"), which is just as unusable for the candidate as a
+            # hybrid role would be.
+            if not _is_unrestricted_remote(_job_location(job, company)):
                 continue
             seen_ids.add(job_id)
             description_parts = [header, one_liner, job.get("description") or ""]

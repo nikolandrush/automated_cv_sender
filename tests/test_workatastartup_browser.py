@@ -45,6 +45,7 @@ NO_STAGE_COMPANY_FIXTURE = {
             "title": "Founding Engineer",
             "description": "Stealth role.",
             "show_path": "https://www.workatastartup.com/jobs/333",
+            "pretty_location_or_remote": "Remote",
             "remote": "only",
         },
     ],
@@ -101,6 +102,55 @@ def test_build_postings_drops_jobs_that_are_not_fully_remote() -> None:
     )
     assert result.jobs_matched == 0
     assert result.postings == []
+
+
+def test_build_postings_drops_remote_only_jobs_restricted_to_one_country() -> None:
+    """``remote: "only"`` means "no office", not "open to any country": the
+    site still lists which countries can work it, e.g. "IN / Remote (IN)"
+    for a role that is remote but based in India. That is just as unusable
+    for a Ukraine-based candidate as a hybrid role."""
+    india_only_company = {
+        "id": 4,
+        "name": "India Remote Co",
+        "jobs": [
+            {
+                "id": 555,
+                "title": "Engineer",
+                "description": "Remote, based in India.",
+                "show_path": "https://www.workatastartup.com/jobs/555",
+                "pretty_location_or_remote": "IN / Remote (IN)",
+                "remote": "only",
+            }
+        ],
+    }
+    result = build_postings_from_api_payloads(
+        matched_job_ids={"555"},
+        companies_by_id={4: india_only_company},
+    )
+    assert result.jobs_matched == 0
+    assert result.postings == []
+
+
+def test_build_postings_keeps_remote_only_jobs_with_no_country_restriction() -> None:
+    worldwide_company = {
+        "id": 5,
+        "name": "Worldwide Remote Co",
+        "jobs": [
+            {
+                "id": 666,
+                "title": "Engineer",
+                "description": "Remote, anywhere.",
+                "show_path": "https://www.workatastartup.com/jobs/666",
+                "pretty_location_or_remote": "Remote",
+                "remote": "only",
+            }
+        ],
+    }
+    result = build_postings_from_api_payloads(
+        matched_job_ids={"666"},
+        companies_by_id={5: worldwide_company},
+    )
+    assert result.jobs_matched == 1
 
 
 def test_job_location_is_truncated_to_column_width() -> None:
