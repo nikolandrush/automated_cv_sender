@@ -18,7 +18,7 @@ from app.ingestion import PLACEHOLDER_COMPANIES, PostingIdentityConflict, ingest
 from app.normalization import normalize_text as _normalize_company_text
 from app.models import AgentRun, Application, ApplicationStatus, ApplicationStatusHistory, CandidateFact, JobSource, Notification, ResumeProfile, ResumeVersion, RoleProfile, SearchProfile, Vacancy
 from app.resume_generator import AdaptedResumeProvider
-from app.scoring import matches_search_profile, score_vacancy
+from app.scoring import is_junior_only_title, matches_search_profile, score_vacancy
 from app.semantic_matching import match_vacancy
 from app.sources.djinni_details import fetch_job_details
 from app.sources.djinni_search import collect_postings
@@ -255,13 +255,17 @@ class AgentOrchestrator:
         auto_submit_threshold = settings.autonomous_auto_submit_min_score
         confidence_threshold = settings.autonomous_auto_submit_min_confidence
         match_confidence = _top_match_confidence(matching)
+        junior_only = is_junior_only_title(vacancy.role_title)
         auto_submit = (
             not review_required
             and score.score >= auto_submit_threshold
             and match_confidence > confidence_threshold
+            and not junior_only
         )
         status = "ready_for_submission" if auto_submit else "draft"
-        if review_required:
+        if junior_only:
+            review_reason = "Junior-вакансия — автоотправка отключена, требуется подтверждение вручную"
+        elif review_required:
             review_reason = "неуверенный выбор CV (semantic review)"
         elif score.score < auto_submit_threshold:
             review_reason = f"score {score.score} ниже порога автоотправки {auto_submit_threshold}"

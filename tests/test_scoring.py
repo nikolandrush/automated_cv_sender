@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from app.normalization import role_similarity, roles_compatible
-from app.scoring import score_vacancy
+from app.scoring import is_junior_only_title, score_vacancy
 
 
 def test_role_compatibility_rejects_high_character_similarity_without_shared_meaning() -> None:
@@ -134,3 +134,18 @@ def test_ai_acronym_without_engineering_noun_does_not_match() -> None:
     roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI Engineer"], enabled=True)]
     result = score_vacancy(vacancy, roles, [], [])
     assert result.matched_profiles == []
+
+
+def test_is_junior_only_title_flags_pure_junior_titles() -> None:
+    assert is_junior_only_title("Junior Data Engineer") is True
+    assert is_junior_only_title("Strong Junior Machine Learning Engineer") is True
+    assert is_junior_only_title("Trainee / Junior Computer Vision Engineer") is True
+
+
+def test_is_junior_only_title_allows_dual_level_titles() -> None:
+    """A dual-level title ("Junior/Middle") is not auto-submission-blocked:
+    the user only asked to stop auto-submitting pure-Junior vacancies."""
+    assert is_junior_only_title("Junior/Middle AI Engineer") is False
+    assert is_junior_only_title("AI Backend Developer (strong Junior / Middle)") is False
+    assert is_junior_only_title("Senior AI Engineer") is False
+    assert is_junior_only_title("Machine Learning Engineer") is False

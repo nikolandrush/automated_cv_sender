@@ -20,6 +20,19 @@ _TITLE_SIGNAL_TO_ROLES = {
     "nlp": {"Applied AI Engineer"},
 }
 
+# A vacancy titled for a dual level ("Junior/Middle", "Strong Junior / Middle")
+# is still worth applying to automatically — the user only asked to stop
+# auto-submitting pure-Junior vacancies, not Junior-or-above ones. The draft
+# is still created either way for manual review; this only affects whether
+# it can be auto-submitted.
+_JUNIOR_ONLY_TERMS = {"junior", "trainee", "intern"}
+_NOT_JUNIOR_ONLY_TERMS = {"middle", "mid", "senior", "staff", "principal", "lead", "head", "chief"}
+
+
+def is_junior_only_title(title: str) -> bool:
+    words = set(normalize_text(title or "").split())
+    return bool(words & _JUNIOR_ONLY_TERMS) and not bool(words & _NOT_JUNIOR_ONLY_TERMS)
+
 
 @dataclass(frozen=True)
 class VacancyScore:

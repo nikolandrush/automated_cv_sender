@@ -71,11 +71,11 @@ JOB_SOURCES = [
 ]
 
 SEARCH_PROFILES = [
-    ("Applied AI / GenAI", ["ai engineer", "applied ai", "generative ai", "genai", "llm", "nlp"], ["support", "sales", "recruiter", "casino", "gambling", "junior"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ai-engineer"),
-    ("RAG / AI Search", ["rag", "retrieval", "ai search", "semantic search", "vector search", "embeddings"], ["support", "sales", "recruiter", "casino", "gambling", "junior"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "rag-ai-data-engineer"),
-    ("AI Platform / Inference", ["ai platform", "inference", "llm infrastructure", "ml platform", "model serving", "mlops"], ["support", "sales", "recruiter", "casino", "gambling", "junior"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ai-platform-inference"),
-    ("Machine Learning Engineer", ["machine learning", "ml engineer", "ai/ml", "pytorch", "tensorflow", "scikit-learn"], ["support", "sales", "recruiter", "casino", "gambling", "junior"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ml-engineer"),
-    ("AI Data Engineer", ["ai data", "data engineer", "data platform", "data pipeline", "airflow", "python sql"], ["support", "sales", "recruiter", "casino", "gambling", "junior"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "rag-ai-data-engineer"),
+    ("Applied AI / GenAI", ["ai engineer", "applied ai", "generative ai", "genai", "llm", "nlp"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ai-engineer"),
+    ("RAG / AI Search", ["rag", "retrieval", "ai search", "semantic search", "vector search", "embeddings"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "rag-ai-data-engineer"),
+    ("AI Platform / Inference", ["ai platform", "inference", "llm infrastructure", "ml platform", "model serving", "mlops"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ai-platform-inference"),
+    ("Machine Learning Engineer", ["machine learning", "ml engineer", "ai/ml", "pytorch", "tensorflow", "scikit-learn"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "ml-engineer"),
+    ("AI Data Engineer", ["ai data", "data engineer", "data platform", "data pipeline", "airflow", "python sql"], ["support", "sales", "recruiter", "casino", "gambling"], ["remote", "ukraine", "europe"], ["remote", "hybrid"], 60, "rag-ai-data-engineer"),
 ]
 
 REQUIRED_CV_HEADINGS = (
