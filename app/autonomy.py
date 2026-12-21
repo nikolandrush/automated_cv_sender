@@ -169,6 +169,12 @@ class AgentOrchestrator:
         search_profiles = list(self.db.scalars(select(SearchProfile).where(SearchProfile.enabled.is_(True))))
         facts = list(self.db.scalars(select(CandidateFact).where(CandidateFact.confirmed.is_(True))))
         score = score_vacancy(vacancy, roles, profiles, facts)
+        # Missing required evidence always blocks auto-submission, but when the
+        # vacancy still matched a RoleProfile and scored close enough to be a
+        # real candidate, it is worth a manual-review draft rather than
+        # vanishing with only a notification — the auto_submit gate further
+        # down still keeps it from ever being sent without a human decision.
+        close_miss = not score.eligible and bool(score.matched_profiles) and score.score >= settings.telegram_manual_review_min_score
         if not score.eligible:
             platform = next((item.platform for item in vacancy.postings if item.platform), "source")
             if notify:
@@ -177,11 +183,7 @@ class AgentOrchestrator:
                 if url:
                     body += f" {url}"
                 notification = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", body)
-                if (
-                    notification is not None
-                    and score.matched_profiles
-                    and score.score >= settings.telegram_manual_review_min_score
-                ):
+                if notification is not None and close_miss:
                     message_id = send_telegram_message_with_button(
                         build_ineligible_review_message(
                             title=vacancy.role_title,
@@ -196,7 +198,8 @@ class AgentOrchestrator:
                         notification_id=notification.id,
                     )
                     notification.telegram_message_id = message_id
-            return "not_eligible"
+            if not close_miss:
+                return "not_eligible"
         # Structured details are only fetched for vacancies that already pass the
         # evidence-based prefilter, which keeps public-page requests bounded.
         self._enrich_vacancy(posting, vacancy, notify=notify)
@@ -257,13 +260,16 @@ class AgentOrchestrator:
         match_confidence = _top_match_confidence(matching)
         junior_only = is_junior_only_title(vacancy.role_title)
         auto_submit = (
-            not review_required
+            score.eligible
+            and not review_required
             and score.score >= auto_submit_threshold
             and match_confidence > confidence_threshold
             and not junior_only
         )
         status = "ready_for_submission" if auto_submit else "draft"
-        if junior_only:
+        if not score.eligible:
+            review_reason = f"не хватает подтверждённого опыта: {', '.join(score.missing_required_terms)}"
+        elif junior_only:
             review_reason = "Junior-вакансия — автоотправка отключена, требуется подтверждение вручную"
         elif review_required:
             review_reason = "неуверенный выбор CV (semantic review)"

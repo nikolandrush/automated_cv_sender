@@ -3,7 +3,8 @@ from types import SimpleNamespace
 from app import autonomy as autonomy_module
 from app.autonomy import ActionPolicy, AgentOrchestrator
 from app.db import SessionLocal
-from app.models import Application, Company, Vacancy, VacancyPosting
+from app.models import Application, Company, ResumeProfile, Vacancy, VacancyPosting
+from app.scoring import VacancyScore
 from app.sources.base import ParsedPosting
 
 
@@ -112,6 +113,45 @@ def test_prepare_application_allows_a_second_platform_for_the_same_vacancy() -> 
         # But a different platform (Work at a Startup) is not blocked by the
         # existing Djinni application for the same vacancy.
         assert orchestrator._prepare_application(was_posting, vacancy, notify=False) != "already_applied"
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_prepare_application_drafts_a_close_miss_instead_of_dropping_it(monkeypatch) -> None:
+    """A vacancy that matched a RoleProfile and scored well, but is missing one
+    required term the candidate has no confirmed evidence for, used to be
+    dropped with only a notification and never even got a draft. It is still
+    worth a manual-review draft; only auto-submission stays blocked.
+    """
+    db = SessionLocal()
+    try:
+        company = Company(name="Close Miss Co", normalized_name="close miss co test")
+        db.add(company)
+        profile = ResumeProfile(slug="close-miss-cv-test", name="Close Miss CV", markdown_content="#### Project\nSome experience.", status="active")
+        db.add(profile)
+        db.flush()
+        vacancy = Vacancy(company_id=company.id, role_title="Senior AI Engineer", normalized_role_title="senior ai engineer close miss test", description="Looking for a Senior AI Engineer with Kubernetes experience.")
+        db.add(vacancy)
+        db.flush()
+        posting = VacancyPosting(vacancy_id=vacancy.id, platform="djinni", external_job_id="close-miss-1", posting_url="https://djinni.co/jobs/close-miss/")
+        db.add(posting)
+        db.flush()
+
+        monkeypatch.setattr(
+            autonomy_module,
+            "score_vacancy",
+            lambda *a, **k: VacancyScore(70, False, ["ai"], ["kubernetes"], [], ["AI/ML Engineer"], [], "not eligible for autonomous submission: missing required evidence or professional direction match"),
+        )
+        monkeypatch.setattr(autonomy_module, "match_vacancy", lambda db, vacancy: {"status": "MATCHED", "selected_resume_profile_id": profile.id, "ranking": []})
+
+        orchestrator = AgentOrchestrator(db)
+        outcome = orchestrator._prepare_application(posting, vacancy, notify=False)
+
+        application = db.query(Application).filter(Application.vacancy_id == vacancy.id).one()
+        assert application.status == "draft"
+        assert outcome == "review_draft"
+        assert "auto_submit=False" in (application.notes or "")
     finally:
         db.rollback()
         db.close()
