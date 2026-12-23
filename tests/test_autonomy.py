@@ -5,7 +5,7 @@ from sqlalchemy import text
 from app import autonomy as autonomy_module
 from app.autonomy import ActionPolicy, AgentOrchestrator
 from app.db import SessionLocal
-from app.models import Application, Company, ResumeProfile, Vacancy, VacancyPosting
+from app.models import Application, Company, Notification, ResumeProfile, Vacancy, VacancyPosting
 from app.scoring import VacancyScore
 from app.sources.base import ParsedPosting
 
@@ -139,6 +139,13 @@ def test_prepare_application_drafts_a_close_miss_instead_of_dropping_it(monkeypa
         posting = VacancyPosting(vacancy_id=vacancy.id, platform="djinni", external_job_id="close-miss-1", posting_url="https://djinni.co/jobs/close-miss/")
         db.add(posting)
         db.flush()
+        # An earlier cycle already alerted on this vacancy as ineligible,
+        # before close-miss drafting existed. Once a real draft is created
+        # for it below, this stale alert should stop looking contradictory
+        # in the pending notifications list.
+        stale_notification = Notification(kind="vacancy_not_eligible", dedupe_key="vacancy_not_eligible:djinni vacancy not eligible: Senior AI Engineer", title="djinni vacancy not eligible: Senior AI Engineer", body="stale")
+        db.add(stale_notification)
+        db.flush()
 
         monkeypatch.setattr(
             autonomy_module,
@@ -154,11 +161,15 @@ def test_prepare_application_drafts_a_close_miss_instead_of_dropping_it(monkeypa
         assert application.status == "draft"
         assert outcome == "review_draft"
         assert "auto_submit=False" in (application.notes or "")
+        db.refresh(stale_notification)
+        assert stale_notification.status == "acknowledged"
+        assert stale_notification.application_id == application.id
     finally:
         # _prepare_application commits internally, so a plain rollback here
         # would not undo it; delete everything this test created (in FK
         # order) so a repeat run never collides on the unique company name.
         db.rollback()
+        db.execute(text("DELETE FROM notifications WHERE dedupe_key = 'vacancy_not_eligible:djinni vacancy not eligible: Senior AI Engineer'"))
         db.execute(text("DELETE FROM applications WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))
         db.execute(text("DELETE FROM resume_versions WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))
         db.execute(text("DELETE FROM vacancy_postings WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))

@@ -175,14 +175,22 @@ class AgentOrchestrator:
         # vanishing with only a notification — the auto_submit gate further
         # down still keeps it from ever being sent without a human decision.
         close_miss = not score.eligible and bool(score.matched_profiles) and score.score >= settings.telegram_manual_review_min_score
+        # Kept so that, if this turns into a close-miss draft below, the
+        # earlier "not eligible" notification can be reconciled instead of
+        # sitting in the pending list forever looking contradictory next to
+        # a real Application for the same vacancy.
+        ineligible_notification = None
         if not score.eligible:
             platform = next((item.platform for item in vacancy.postings if item.platform), "source")
+            ineligible_notification = self.db.scalar(select(Notification).where(Notification.dedupe_key == f"vacancy_not_eligible:{platform} vacancy not eligible: {vacancy.role_title}"))
             if notify:
                 url = posting.application_url or posting.posting_url
                 body = f"Score {score.score}/100. {score.rationale}. Missing required terms: {', '.join(score.missing_required_terms) or 'none'}."
                 if url:
                     body += f" {url}"
                 notification = self._notify_once("vacancy_not_eligible", f"{platform} vacancy not eligible: {vacancy.role_title}", body)
+                if notification is not None:
+                    ineligible_notification = notification
                 if notification is not None and close_miss:
                     message_id = send_telegram_message_with_button(
                         build_ineligible_review_message(
@@ -293,6 +301,15 @@ class AgentOrchestrator:
             review_reason = ""
         application = Application(vacancy_id=vacancy.id, posting_id=posting.id, submission_platform=platform, submission_url=posting.application_url, status=status, cover_letter=letter, resume_version_id=version.id, notes=f"Prepared automatically; score={score.score}; match_confidence={match_confidence:.3f}; resume_version_id={version.id}; semantic_review={review_required}; auto_submit={auto_submit}; auto_submit_threshold={auto_submit_threshold}; auto_submit_min_confidence={confidence_threshold:.2f}; submission requires authenticated {platform} flow.")
         self.db.add(application)
+        self.db.flush()
+        if ineligible_notification is not None and ineligible_notification.status == "pending":
+            # A draft Application now exists for this vacancy after all (the
+            # close_miss path above), so the earlier "not eligible" alert is
+            # stale — acknowledge it instead of leaving it next to a real
+            # Application in the pending list, which read as a bug.
+            ineligible_notification.status = "acknowledged"
+            ineligible_notification.acknowledged_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            ineligible_notification.application_id = application.id
         self.db.commit()
         grey_zone_sent = False
         if settings.telegram_grey_zone_min <= match_confidence <= settings.telegram_grey_zone_max:
