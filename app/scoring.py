@@ -19,6 +19,13 @@ _TITLE_SIGNAL_TO_ROLES = {
     "genai": {"Generative AI Engineer"},
     "nlp": {"Applied AI Engineer"},
 }
+# A title can carry one of these job-family nouns alongside a stray "AI"
+# mention ("Senior Automation QA Engineer (Playwright, TypeScript, AI)") —
+# the signal fallback above is meant for titles that are otherwise generic
+# ("Software Engineer - AI"), not for a different, unrelated specialty that
+# merely name-drops AI as a tool or nice-to-have. A title naming one of
+# these disqualifies the signal fallback regardless of which signal fired.
+_TITLE_SIGNAL_DISQUALIFIERS = {"qa", "quality", "test", "tester", "testing", "sdet", "automation"}
 
 # A vacancy titled for a dual level ("Junior/Middle", "Strong Junior / Middle")
 # is still worth applying to automatically — the user only asked to stop
@@ -86,7 +93,7 @@ def _vacancy_matches_role(title: str, text: str, canonical_title: str, aliases: 
         alias_words = role_terms(alias)
         if len(alias_words) >= 2 and alias_words <= title_words:
             return True
-    if title_words & _GENERIC_ENGINEERING_NOUNS:
+    if title_words & _GENERIC_ENGINEERING_NOUNS and not title_words & _TITLE_SIGNAL_DISQUALIFIERS:
         for signal, roles in _TITLE_SIGNAL_TO_ROLES.items():
             if signal in title_words and canonical_title in roles:
                 return True

@@ -136,6 +136,17 @@ def test_ai_acronym_without_engineering_noun_does_not_match() -> None:
     assert result.matched_profiles == []
 
 
+def test_ai_acronym_signal_does_not_match_a_qa_automation_title() -> None:
+    """"Senior Automation QA Engineer (Playwright, TypeScript, AI)" mentions
+    "AI" only as a nice-to-have tool next to "Engineer", but the title is
+    about QA test automation, not AI/ML work. The acronym+noun shortcut must
+    not fire when the title names a disqualifying job family like QA."""
+    vacancy = SimpleNamespace(role_title="Senior Automation QA Engineer (Playwright, TypeScript, AI)", description="Write Playwright test suites in TypeScript.")
+    roles = [SimpleNamespace(canonical_title="Applied AI Engineer", aliases=["AI Engineer"], enabled=True), SimpleNamespace(canonical_title="AI/ML Engineer", aliases=[], enabled=True)]
+    result = score_vacancy(vacancy, roles, [], [])
+    assert result.matched_profiles == []
+
+
 def test_is_junior_only_title_flags_pure_junior_titles() -> None:
     assert is_junior_only_title("Junior Data Engineer") is True
     assert is_junior_only_title("Strong Junior Machine Learning Engineer") is True
