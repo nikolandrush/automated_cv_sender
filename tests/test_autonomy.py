@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+from sqlalchemy import text
+
 from app import autonomy as autonomy_module
 from app.autonomy import ActionPolicy, AgentOrchestrator
 from app.db import SessionLocal
@@ -153,5 +155,73 @@ def test_prepare_application_drafts_a_close_miss_instead_of_dropping_it(monkeypa
         assert outcome == "review_draft"
         assert "auto_submit=False" in (application.notes or "")
     finally:
+        # _prepare_application commits internally, so a plain rollback here
+        # would not undo it; delete everything this test created (in FK
+        # order) so a repeat run never collides on the unique company name.
         db.rollback()
+        db.execute(text("DELETE FROM applications WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))
+        db.execute(text("DELETE FROM resume_versions WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))
+        db.execute(text("DELETE FROM vacancy_postings WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test')"))
+        db.execute(text("DELETE FROM vacancies WHERE normalized_role_title = 'senior ai engineer close miss test'"))
+        db.execute(text("DELETE FROM resume_profiles WHERE slug = 'close-miss-cv-test'"))
+        db.execute(text("DELETE FROM companies WHERE normalized_name = 'close miss co test'"))
+        db.commit()
+        db.close()
+
+
+def test_prepare_application_close_miss_falls_back_when_every_cv_is_blocked(monkeypatch) -> None:
+    """semantic_matching.py applies the same required-terms hard constraint
+
+    score_vacancy already relaxed into a close_miss draft, so every CV in the
+    ranking ends up BLOCKED_HARD_CONSTRAINT for the identical reason (e.g. a
+    vacancy asking for Snowflake that none of the five CVs mention). Without
+    a fallback this vacancy died a second time right after the score-level
+    gate decided it deserved a manual-review draft — exactly what happened to
+    a real GreenM vacancy the user had to point out by hand.
+    """
+    db = SessionLocal()
+    try:
+        company = Company(name="Blocked CV Co", normalized_name="blocked cv co test")
+        db.add(company)
+        profile = ResumeProfile(slug="blocked-cv-test", name="Blocked CV", markdown_content="#### Project\nSome experience.", status="active")
+        db.add(profile)
+        db.flush()
+        vacancy = Vacancy(company_id=company.id, role_title="Senior AI Engineer", normalized_role_title="senior ai engineer blocked cv test", description="Looking for a Senior AI Engineer with Snowflake experience.")
+        db.add(vacancy)
+        db.flush()
+        posting = VacancyPosting(vacancy_id=vacancy.id, platform="dou", external_job_id="blocked-cv-1", posting_url="https://jobs.dou.ua/vacancies/blocked-cv/")
+        db.add(posting)
+        db.flush()
+
+        monkeypatch.setattr(
+            autonomy_module,
+            "score_vacancy",
+            lambda *a, **k: VacancyScore(76, False, ["ai"], ["snowflake"], [], ["AI/ML Engineer"], [], "not eligible for autonomous submission: missing required evidence or professional direction match"),
+        )
+        monkeypatch.setattr(
+            autonomy_module,
+            "match_vacancy",
+            lambda db, vacancy: {
+                "status": "NEEDS_USER_INPUT",
+                "reason": "No sufficiently confident eligible CV; user selection or review is required",
+                "selected_resume_profile_id": None,
+                "ranking": [{"resume_profile_id": profile.id, "resume_profile_name": profile.name, "status": "BLOCKED_HARD_CONSTRAINT", "score": 0.73}],
+            },
+        )
+
+        orchestrator = AgentOrchestrator(db)
+        outcome = orchestrator._prepare_application(posting, vacancy, notify=False)
+
+        application = db.query(Application).filter(Application.vacancy_id == vacancy.id).one()
+        assert application.status == "draft"
+        assert outcome == "review_draft"
+    finally:
+        db.rollback()
+        db.execute(text("DELETE FROM applications WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer blocked cv test')"))
+        db.execute(text("DELETE FROM resume_versions WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer blocked cv test')"))
+        db.execute(text("DELETE FROM vacancy_postings WHERE vacancy_id IN (SELECT id FROM vacancies WHERE normalized_role_title = 'senior ai engineer blocked cv test')"))
+        db.execute(text("DELETE FROM vacancies WHERE normalized_role_title = 'senior ai engineer blocked cv test'"))
+        db.execute(text("DELETE FROM resume_profiles WHERE slug = 'blocked-cv-test'"))
+        db.execute(text("DELETE FROM companies WHERE normalized_name = 'blocked cv co test'"))
+        db.commit()
         db.close()

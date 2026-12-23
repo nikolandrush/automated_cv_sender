@@ -210,6 +210,18 @@ class AgentOrchestrator:
         review_required = matching.get("status") != "MATCHED"
         if review_required:
             eligible_ranking = [item for item in matching.get("ranking", []) if item.get("status") == "ELIGIBLE"]
+            if not eligible_ranking and close_miss:
+                # semantic_matching.py applies the very same required-terms gate
+                # (BLOCKED_HARD_CONSTRAINT) that made this a close_miss at the
+                # score_vacancy stage, so every CV is blocked here too, for the
+                # identical reason. Falling back to the best-ranked CV anyway
+                # keeps this vacancy from silently dying a second time right
+                # after the score-level gate already decided it deserves a
+                # manual-review draft.
+                all_ranking = [item for item in matching.get("ranking", []) if isinstance(item, dict) and "score" in item]
+                if all_ranking:
+                    all_ranking.sort(key=lambda item: item["score"], reverse=True)
+                    eligible_ranking = all_ranking[:1]
             if not eligible_ranking:
                 # Deliberately silent (Notification row only, no Telegram send): this
                 # branch fires for every vacancy that merely matched a role keyword
